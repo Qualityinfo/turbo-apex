@@ -1,0 +1,1846 @@
+// Main application controller, fixed-timestep loop, UI screens, and championship state
+
+import {
+  CARS,
+  TRACKS,
+  DRIFT_TRACK,
+  POINTS_TABLE,
+  AI_DRIVERS,
+  DIFFICULTIES,
+  TOTAL_AI_CARS,
+  RACE_REWARDS,
+  STARTING_CREDITS,
+  MAX_UPGRADE_LEVEL,
+  UPGRADE_DEFS,
+  COMPONENT_DEFS,
+  PAINT_DEFS,
+  getUpgradedCar,
+} from './config.js';
+import { buildSpriteBank, createCarSprite, createSideCarSprite, createPlayerCarSpriteSet } from './sprites.js';
+import { RetroAudio } from './audio.js';
+import { RaceEngine } from './engine.js';
+import { GameRenderer, formatTime } from './renderer.js';
+import { LanClient } from './lan.js';
+
+const STORAGE_KEY = 'turbo_apex_16_records_v1';
+const GARAGE_STORAGE_KEY = 'turbo_apex_16_garage_v1';
+
+// Capture beforeinstallprompt immediately at script load so it is NEVER missed before DOMContentLoaded!
+let earlyInstallPrompt = null;
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  earlyInstallPrompt = e;
+});
+
+class TurboApexApp {
+  constructor() {
+    this.canvas = document.getElementById('game-canvas');
+    this.crtOverlay = document.getElementById('crt-overlay');
+    this.audio = new RetroAudio();
+    this.sprites = buildSpriteBank(CARS, AI_DRIVERS);
+    this.engine = new RaceEngine(this.audio);
+    this.renderer = new GameRenderer(this.canvas, this.sprites);
+    this.lan = new LanClient();
+    this.lanUrl = '';
+    this.setupLanCallbacks();
+
+    // State
+    this.screen = 'title'; // 'title' | 'car' | 'track' | 'race' | 'pause' | 'results'
+    this.mode = 'championship'; // 'championship' | 'quick'
+    this.selectedDifficultyIdx = 1; // 0: Fácil, 1: Médio, 2: Difícil
+    this.selectedLaps = 3; // 1, 2, 3, 5, 7
+    this.gearboxMode = 'auto'; // 'auto' | 'manual'
+    this.selectedCarIdx = 0;
+    this.selectedCar2Idx = 1;
+    this.selectedTrackIdx = 0;
+    this.championshipRound = 0;
+    this.championshipPoints = {};
+    this.records = this.loadRecords();
+    this.garage = this.loadGarage();
+    this.garageReturnScreen = 'title';
+    this.garageCarIdx = 0;
+    this.garageTab = 'cars'; // 'cars' | 'parts' | 'components' | 'paints'
+    this.syncAllCarSprites();
+
+    // Input state (P1 + P2 Local + Gamepad edge tracking)
+    this.input = { up: false, down: false, left: false, right: false, drift: false, nitro: false };
+    this._frameInput = { up: false, down: false, left: false, right: false, drift: false, nitro: false, shiftUp: false, shiftDown: false };
+    this.nitroQueued = false;
+    this.shiftUpQueued = false;
+    this.shiftDownQueued = false;
+
+    this.input2 = { up: false, down: false, left: false, right: false, drift: false, nitro: false };
+    this._frameInput2 = { up: false, down: false, left: false, right: false, drift: false, nitro: false, shiftUp: false, shiftDown: false };
+    this.nitro2Queued = false;
+    this.shiftUp2Queued = false;
+    this.shiftDown2Queued = false;
+
+    this._gpPrev = [
+      { nitro: false, shiftUp: false, shiftDown: false, pause: false },
+      { nitro: false, shiftUp: false, shiftDown: false, pause: false },
+    ];
+    this._gpInput = [
+      { up: false, down: false, left: false, right: false, drift: false },
+      { up: false, down: false, left: false, right: false, drift: false },
+    ];
+    this._lastGpCount = -1;
+    this._activePads = [];
+    this._avgFrameMs = 16.6;
+    this.mobileMode = 'ontouchstart' in window || (navigator.maxTouchPoints > 0 && window.innerWidth <= 1024);
+    this.touchInput = { up: false, down: false, left: false, right: false, drift: false };
+    this._activeTouchPointers = new Map();
+    this._wakeLock = null;
+    this.renderer.isMobile = this.mobileMode;
+    this.engine.isMobile = this.mobileMode;
+    // Auto-disable full-screen CRT CSS overlay on mobile for maximum 60fps GPU performance (still toggleable!)
+    if (this.mobileMode && this.crtOverlay) {
+      this.crtOverlay.classList.remove('crt-active');
+      const crtBtn = document.getElementById('btn-crt');
+      if (crtBtn) crtBtn.textContent = '📺 CRT: OFF';
+    }
+
+    this.bindUI();
+    this.bindKeyboard();
+    this.bindMobileControls();
+    this.initPWA();
+    this.updateCreditBadges();
+    this.renderTitleShowcase();
+    this.renderCarCards();
+    this.renderTrackCards();
+
+    // Start attract-mode background road on Title Screen
+    this.startAttractMode();
+
+    // Fixed-timestep 60fps loop + clean tab-visibility resume & audio suspend guard
+    this.lastTime = performance.now();
+    this.accumulator = 0;
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) {
+        this.lastTime = performance.now();
+        this.accumulator = 0;
+        this.audio.resume();
+      } else {
+        this.audio.suspend();
+        if (this.screen === 'race') {
+          this.togglePause(true);
+        }
+      }
+    });
+    requestAnimationFrame((t) => this.loop(t));
+  }
+
+  loadRecords() {
+    try {
+      return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+    } catch {
+      return {};
+    }
+  }
+
+  loadGarage() {
+    const defaultUpgrades = {};
+    const defaultComponents = {};
+    const defaultActivePaints = {};
+    const defaultUnlocked = [];
+    for (const c of CARS) {
+      defaultUpgrades[c.id] = { engine: 0, turbo: 0, tires: 0, gearbox: 0 };
+      defaultComponents[c.id] = {};
+      defaultActivePaints[c.id] = 'stock';
+      if (!c.price) defaultUnlocked.push(c.id);
+    }
+    try {
+      const saved = JSON.parse(localStorage.getItem(GARAGE_STORAGE_KEY) || 'null');
+      if (saved && typeof saved.credits === 'number' && saved.upgrades) {
+        const unlocked = Array.isArray(saved.unlockedCars)
+          ? Array.from(new Set([...defaultUnlocked, ...saved.unlockedCars]))
+          : defaultUnlocked;
+        const ownedPaints = Array.isArray(saved.ownedPaints)
+          ? Array.from(new Set(['stock', ...saved.ownedPaints]))
+          : ['stock'];
+        return {
+          credits: saved.credits,
+          upgrades: { ...defaultUpgrades, ...saved.upgrades },
+          components: { ...defaultComponents, ...(saved.components || {}) },
+          activePaints: { ...defaultActivePaints, ...(saved.activePaints || {}) },
+          ownedPaints,
+          unlockedCars: unlocked,
+        };
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return {
+      credits: STARTING_CREDITS,
+      upgrades: defaultUpgrades,
+      components: defaultComponents,
+      activePaints: defaultActivePaints,
+      ownedPaints: ['stock'],
+      unlockedCars: defaultUnlocked,
+    };
+  }
+
+  getConfiguredCar(car) {
+    return getUpgradedCar(
+      car,
+      this.garage.upgrades[car.id] || {},
+      this.garage.components[car.id] || {},
+      this.garage.activePaints[car.id] || 'stock'
+    );
+  }
+
+  syncCarSprites(car) {
+    const cfgCar = this.getConfiguredCar(car);
+    this.sprites.playerCars[car.id] = createPlayerCarSpriteSet(cfgCar.palette);
+  }
+
+  syncAllCarSprites() {
+    for (const c of CARS) {
+      this.syncCarSprites(c);
+    }
+  }
+
+  isCarUnlocked(car) {
+    return !car.price || this.garage.unlockedCars.includes(car.id);
+  }
+
+  unlockCar(car) {
+    if (this.isCarUnlocked(car) || this.garage.credits < car.price) return false;
+    this.garage.credits -= car.price;
+    this.garage.unlockedCars.push(car.id);
+    this.saveGarage();
+    this.audio.playLapFanfare(true);
+    return true;
+  }
+
+  saveGarage() {
+    try {
+      localStorage.setItem(GARAGE_STORAGE_KEY, JSON.stringify(this.garage));
+    } catch {
+      // ignore quota errors
+    }
+    this.updateCreditBadges();
+  }
+
+  updateCreditBadges() {
+    const titleEl = document.getElementById('title-credits');
+    const garageEl = document.getElementById('garage-credits');
+    if (titleEl) titleEl.textContent = String(this.garage.credits);
+    if (garageEl) garageEl.textContent = String(this.garage.credits);
+  }
+
+  openGarage(returnScreen = 'title', carIdx = this.selectedCarIdx, tab = this.garageTab) {
+    this.audio.init();
+    this.garageReturnScreen = returnScreen;
+    this.garageCarIdx = carIdx;
+    this.garageTab = tab || 'cars';
+    this.renderGarage();
+    this.showScreen('garage');
+  }
+
+  renderGarage() {
+    this.updateCreditBadges();
+    const rawCar = CARS[this.garageCarIdx];
+    const effectiveCar = this.getConfiguredCar(rawCar);
+    const upg = this.garage.upgrades[rawCar.id] || { engine: 0, turbo: 0, tires: 0, gearbox: 0 };
+    const comps = this.garage.components[rawCar.id] || {};
+    const activePaintId = this.garage.activePaints[rawCar.id] || 'stock';
+
+    // Update section tab highlight
+    document.querySelectorAll('#garage-section-tabs .gsec-tab').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.tab === this.garageTab);
+    });
+
+    // Left car preview (side-view pixel car with current paint!) & live upgraded stats
+    const prevEl = document.getElementById('garage-car-preview');
+    prevEl.innerHTML = '';
+    prevEl.appendChild(createSideCarSprite(effectiveCar.palette));
+    document.getElementById('garage-car-name').textContent = rawCar.name;
+    document.getElementById('garage-car-limit').textContent = `LIMITE: ${rawCar.maxKmh} KM/H`;
+
+    const statHtml = (label, val) => `
+      <div class="stat-row">
+        <span class="stat-label">${label}</span>
+        <div class="stat-bar"><div class="stat-fill" style="width:${val}%"></div></div>
+      </div>`;
+    document.getElementById('garage-car-stats').innerHTML = `
+      ${statHtml('VELOC', effectiveCar.stats.speed)}
+      ${statHtml('ACEL', effectiveCar.stats.accel)}
+      ${statHtml('DRIFT', effectiveCar.stats.handling)}
+      ${statHtml('NITRO', effectiveCar.stats.nitro)}
+    `;
+
+    const contentEl = document.getElementById('garage-content');
+    contentEl.innerHTML = '';
+
+    // TAB 1: CARROS (Select or Unlock any of the 6 cars)
+    if (this.garageTab === 'cars') {
+      const grid = document.createElement('div');
+      grid.className = 'garage-cars-grid';
+      CARS.forEach((c, idx) => {
+        const unlocked = this.isCarUnlocked(c);
+        const cfgC = this.getConfiguredCar(c);
+        const isEquipped = unlocked && idx === this.selectedCarIdx;
+        const item = document.createElement('div');
+        item.className = `garage-car-item ${isEquipped ? 'equipped' : ''}`;
+
+        const mini = document.createElement('div');
+        mini.className = 'garage-car-mini';
+        const sp = createSideCarSprite(cfgC.palette);
+        if (!unlocked) sp.style.opacity = '0.45';
+        mini.appendChild(sp);
+
+        const info = document.createElement('div');
+        info.style.flex = '1';
+        info.innerHTML = `
+          <div style="font-size:11px;font-weight:900;color:#fff">${c.name}</div>
+          <div style="font-size:9px;color:#ffcc00;font-weight:700">${c.maxKmh} KM/H</div>
+        `;
+
+        const btn = document.createElement('button');
+        btn.className = `garage-mini-btn ${isEquipped ? 'equipped-btn' : unlocked ? 'select-btn' : ''}`;
+        if (isEquipped) {
+          btn.textContent = '✓ ATIVO';
+        } else if (unlocked) {
+          btn.textContent = 'USAR';
+        } else {
+          btn.textContent = `🔒 ${c.price} CR`;
+          btn.disabled = this.garage.credits < c.price;
+        }
+        btn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          if (unlocked) {
+            this.selectedCarIdx = idx;
+            this.garageCarIdx = idx;
+            this.renderGarage();
+            this.renderTitleShowcase();
+            this.renderCarCards();
+          } else if (this.unlockCar(c)) {
+            this.selectedCarIdx = idx;
+            this.garageCarIdx = idx;
+            this.renderGarage();
+            this.renderTitleShowcase();
+            this.renderCarCards();
+          }
+        });
+
+        item.addEventListener('click', () => {
+          this.garageCarIdx = idx;
+          if (unlocked) this.selectedCarIdx = idx;
+          this.renderGarage();
+        });
+
+        item.appendChild(mini);
+        item.appendChild(info);
+        item.appendChild(btn);
+        grid.appendChild(item);
+      });
+      contentEl.appendChild(grid);
+      return;
+    }
+
+    // If current previewed car is locked on other tabs, show unlock prompt
+    if (!this.isCarUnlocked(rawCar)) {
+      const canBuy = this.garage.credits >= rawCar.price;
+      const box = document.createElement('div');
+      box.className = 'garage-unlock-box';
+      box.innerHTML = `
+        <div class="step-tag">⭐ CARRO LENDÁRIO BLOQUEADO</div>
+        <h3 style="color:#ffcc00;font-size:16px">${rawCar.name}</h3>
+        <p style="font-size:11px;color:#cbd5e1">${rawCar.tagline}</p>
+      `;
+      const buyBtn = document.createElement('button');
+      buyBtn.className = 'retro-btn primary';
+      buyBtn.disabled = !canBuy;
+      buyBtn.textContent = canBuy ? `🔓 COMPRAR (${rawCar.price} CR)` : `PRECISA ${rawCar.price} CR`;
+      buyBtn.addEventListener('click', () => {
+        if (this.unlockCar(rawCar)) {
+          this.selectedCarIdx = this.garageCarIdx;
+          this.renderGarage();
+          this.renderTitleShowcase();
+          this.renderCarCards();
+        }
+      });
+      box.appendChild(buyBtn);
+      contentEl.appendChild(box);
+      return;
+    }
+
+    // TAB 2: PEÇAS (Motor, Turbo, Pneus, Câmbio Nv. 0-5)
+    if (this.garageTab === 'parts') {
+      for (const def of UPGRADE_DEFS) {
+        const level = upg[def.key] || 0;
+        const isMax = level >= MAX_UPGRADE_LEVEL;
+        const cost = isMax ? 0 : def.costs[level];
+        const canAfford = !isMax && this.garage.credits >= cost;
+
+        const pips = Array.from({ length: MAX_UPGRADE_LEVEL }, (_, i) =>
+          `<span class="upgrade-pip ${i < level ? 'filled' : ''}"></span>`
+        ).join('');
+
+        const row = document.createElement('div');
+        row.className = 'upgrade-row';
+        row.innerHTML = `
+          <div class="upgrade-info">
+            <div class="upgrade-title">${def.icon} ${def.name} <span style="color:#00e5ff">NV.${level}/${MAX_UPGRADE_LEVEL}</span></div>
+            <div class="upgrade-desc">${def.desc}</div>
+            <div class="upgrade-pips">${pips}</div>
+          </div>
+        `;
+
+        const buyBtn = document.createElement('button');
+        buyBtn.className = `upgrade-buy-btn ${isMax ? 'maxed' : ''}`;
+        buyBtn.disabled = !canAfford;
+        buyBtn.textContent = isMax ? '✓ MÁXIMO' : `MELHORAR ${cost} CR`;
+        buyBtn.addEventListener('click', () => {
+          if (isMax || this.garage.credits < cost) return;
+          this.garage.credits -= cost;
+          this.garage.upgrades[rawCar.id] = { ...upg, [def.key]: level + 1 };
+          this.saveGarage();
+          this.audio.playBoost(1.25);
+          this.renderGarage();
+          this.renderTitleShowcase();
+          this.renderCarCards();
+        });
+
+        row.appendChild(buyBtn);
+        contentEl.appendChild(row);
+      }
+      return;
+    }
+
+    // TAB 3: COMPONENTES ESPECIAIS (Escapamento, Tanque, Carbono, Freios, Aerofólio)
+    if (this.garageTab === 'components') {
+      for (const comp of COMPONENT_DEFS) {
+        const installed = !!comps[comp.key];
+        const canAfford = !installed && this.garage.credits >= comp.price;
+        const row = document.createElement('div');
+        row.className = 'upgrade-row';
+        row.innerHTML = `
+          <div class="upgrade-info">
+            <div class="upgrade-title">${comp.icon} ${comp.name}</div>
+            <div class="upgrade-desc">${comp.desc}</div>
+          </div>
+        `;
+        const btn = document.createElement('button');
+        btn.className = `upgrade-buy-btn ${installed ? 'maxed' : ''}`;
+        btn.disabled = !canAfford;
+        btn.textContent = installed ? '✓ INSTALADO' : `INSTALAR ${comp.price} CR`;
+        btn.addEventListener('click', () => {
+          if (installed || this.garage.credits < comp.price) return;
+          this.garage.credits -= comp.price;
+          this.garage.components[rawCar.id] = { ...comps, [comp.key]: true };
+          this.saveGarage();
+          this.audio.playBoost(1.3);
+          this.renderGarage();
+          this.renderTitleShowcase();
+          this.renderCarCards();
+        });
+        row.appendChild(btn);
+        contentEl.appendChild(row);
+      }
+      return;
+    }
+
+    // TAB 4: PINTURAS (Custom 16-bit paint palettes applied live!)
+    if (this.garageTab === 'paints') {
+      const grid = document.createElement('div');
+      grid.className = 'garage-paints-grid';
+      for (const paint of PAINT_DEFS) {
+        const owned = paint.price === 0 || this.garage.ownedPaints.includes(paint.id);
+        const isActive = activePaintId === paint.id;
+        const card = document.createElement('div');
+        card.className = `paint-card ${isActive ? 'active-paint' : ''}`;
+
+        const swColor = paint.swatch || rawCar.palette.body;
+        const swatch = document.createElement('div');
+        swatch.className = 'paint-swatch';
+        swatch.style.background = swColor;
+
+        const info = document.createElement('div');
+        info.style.flex = '1';
+        info.innerHTML = `<div style="font-size:11px;font-weight:900;color:#fff">${paint.name}</div>`;
+
+        const btn = document.createElement('button');
+        btn.className = `garage-mini-btn ${isActive ? 'equipped-btn' : owned ? 'select-btn' : ''}`;
+        if (isActive) {
+          btn.textContent = '✓ APLICADA';
+        } else if (owned) {
+          btn.textContent = 'APLICAR';
+        } else {
+          btn.textContent = `${paint.price} CR`;
+          btn.disabled = this.garage.credits < paint.price;
+        }
+        btn.addEventListener('click', () => {
+          if (!owned) {
+            if (this.garage.credits < paint.price) return;
+            this.garage.credits -= paint.price;
+            this.garage.ownedPaints.push(paint.id);
+          }
+          this.garage.activePaints[rawCar.id] = paint.id;
+          this.saveGarage();
+          this.syncCarSprites(rawCar);
+          this.audio.playBoost(1.15);
+          this.renderGarage();
+          this.renderTitleShowcase();
+          this.renderCarCards();
+        });
+
+        card.appendChild(swatch);
+        card.appendChild(info);
+        card.appendChild(btn);
+        grid.appendChild(card);
+      }
+      contentEl.appendChild(grid);
+    }
+  }
+
+  saveRecord(trackId, lapTime) {
+    if (!isFinite(lapTime)) return;
+    if (!this.records[trackId] || lapTime < this.records[trackId]) {
+      this.records[trackId] = lapTime;
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(this.records));
+      } catch {
+        // ignore storage quota errors
+      }
+    }
+  }
+
+  startAttractMode() {
+    this.engine.startRace(TRACKS[0], CARS[0]);
+    this.engine.phase = 'racing';
+    this.engine.player.speed = 6500;
+  }
+
+  showScreen(name) {
+    this.screen = name;
+    document.querySelectorAll('.overlay-screen').forEach((el) => el.classList.remove('active'));
+    const map = {
+      title: 'screen-title',
+      car: 'screen-car',
+      track: 'screen-track',
+      garage: 'screen-garage',
+      lan: 'screen-lan',
+      pause: 'screen-pause',
+      results: 'screen-results',
+    };
+    if (map[name]) {
+      document.getElementById(map[name]).classList.add('active');
+    }
+    if (name === 'title') {
+      this.renderTitleShowcase();
+    }
+    this.updateMobileControlsVisibility();
+  }
+
+  renderTitleShowcase() {
+    const wrap = document.getElementById('pcr-car-canvas-wrap');
+    if (!wrap) return;
+    const rawCar = CARS[this.selectedCarIdx] || CARS[0];
+    const car = this.getConfiguredCar(rawCar);
+    const unlocked = this.isCarUnlocked(rawCar);
+    const upg = this.garage.upgrades[rawCar.id] || {};
+    const comps = this.garage.components[rawCar.id] || {};
+    const compCount = Object.values(comps).filter(Boolean).length;
+    const totalLv = (upg.engine || 0) + (upg.turbo || 0) + (upg.tires || 0) + (upg.gearbox || 0) + compCount;
+
+    wrap.innerHTML = '';
+    const sideCanvas = createSideCarSprite(car.palette);
+    sideCanvas.className = 'main-car';
+    if (!unlocked) sideCanvas.style.opacity = '0.45';
+    const reflCanvas = createSideCarSprite(car.palette);
+    reflCanvas.className = 'floor-reflection';
+    wrap.appendChild(sideCanvas);
+    wrap.appendChild(reflCanvas);
+
+    document.getElementById('pcr-car-name').textContent = unlocked ? car.name : `🔒 ${car.name} (${car.price} CR)`;
+    document.getElementById('pcr-car-limit').textContent = `LIMITE: ${car.maxKmh} KM/H`;
+    const lvlEl = document.getElementById('pcr-car-lvl');
+    lvlEl.textContent = unlocked ? (totalLv > 0 ? `TUNADO +${totalLv}` : 'STOCK') : 'BLOQUEADO';
+    lvlEl.style.color = unlocked ? '#32ff7e' : '#facc15';
+    lvlEl.style.borderColor = unlocked ? '#32ff7e' : '#facc15';
+  }
+
+  bindUI() {
+    const btnAudio = document.getElementById('btn-audio');
+    btnAudio.addEventListener('click', () => {
+      this.audio.init();
+      const muted = this.audio.toggleMute();
+      btnAudio.textContent = muted ? '🔇 SOM: OFF' : '🔊 SOM: ON';
+    });
+
+    const btnCrt = document.getElementById('btn-crt');
+    btnCrt.addEventListener('click', () => {
+      const on = this.crtOverlay.classList.toggle('crt-active');
+      btnCrt.textContent = on ? '📺 CRT: ON' : '📺 CRT: OFF';
+    });
+
+    // Difficulty selector buttons (shown right before starting the race)
+    const diffButtons = document.querySelectorAll('#difficulty-buttons .diff-btn');
+    diffButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.selectedDifficultyIdx = Number(btn.dataset.diff);
+        diffButtons.forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+      });
+    });
+
+    // Laps selector buttons (1, 2, 3, 5, 7)
+    const lapButtons = document.querySelectorAll('#laps-buttons .diff-btn');
+    lapButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.selectedLaps = Number(btn.dataset.laps);
+        lapButtons.forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        this.renderTrackCards();
+      });
+    });
+
+    // Gearbox selector buttons (Auto / Manual)
+    const gearboxButtons = document.querySelectorAll('#gearbox-buttons .diff-btn');
+    gearboxButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.gearboxMode = btn.dataset.gearbox;
+        gearboxButtons.forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+      });
+    });
+
+    // Title buttons (go straight to Pre-Race Setup or Garage!)
+    document.getElementById('btn-mode-championship').addEventListener('click', () => {
+      this.audio.init();
+      this.mode = 'championship';
+      this.openPreRaceScreen();
+    });
+
+    document.getElementById('btn-mode-quick').addEventListener('click', () => {
+      this.audio.init();
+      this.mode = 'quick';
+      this.openPreRaceScreen();
+    });
+
+    document.getElementById('btn-mode-split')?.addEventListener('click', () => {
+      this.audio.init();
+      this.mode = 'split';
+      this.openPreRaceScreen();
+    });
+
+    // P2 Car switcher on Pre-Race screen (cycles unlocked cars)
+    const cycleP2Car = (dir) => {
+      const unlocked = CARS.map((c, i) => ({ c, i })).filter((x) => this.isCarUnlocked(x.c));
+      if (!unlocked.length) return;
+      const curPos = unlocked.findIndex((x) => x.i === this.selectedCar2Idx);
+      const nextPos = ((curPos < 0 ? 0 : curPos) + dir + unlocked.length) % unlocked.length;
+      this.selectedCar2Idx = unlocked[nextPos].i;
+      this.updateP2CarLabel();
+    };
+    document.getElementById('btn-p2-prev')?.addEventListener('click', () => cycleP2Car(-1));
+    document.getElementById('btn-p2-next')?.addEventListener('click', () => cycleP2Car(1));
+
+    document.getElementById('btn-mode-elimination')?.addEventListener('click', () => {
+      this.audio.init();
+      this.mode = 'elimination';
+      this.openPreRaceScreen();
+    });
+
+    document.getElementById('btn-mode-drift')?.addEventListener('click', () => {
+      this.audio.init();
+      this.mode = 'drift';
+      this.openPreRaceScreen();
+    });
+
+    document.getElementById('btn-mode-lan')?.addEventListener('click', () => {
+      this.audio.init();
+      this.mode = 'lan';
+      this.openLanLobby();
+    });
+
+    this.bindLanUI();
+
+    document.getElementById('btn-open-garage').addEventListener('click', () => {
+      this.openGarage('title', this.selectedCarIdx, 'cars');
+    });
+
+    // Garage 4-tab switcher (Carros / Peças / Componentes / Pinturas)
+    document.querySelectorAll('#garage-section-tabs .gsec-tab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.garageTab = btn.dataset.tab;
+        this.renderGarage();
+      });
+    });
+
+    // Car select
+    document.getElementById('btn-car-back').addEventListener('click', () => this.showScreen('title'));
+    document.getElementById('btn-car-garage').addEventListener('click', () => {
+      this.openGarage('car', this.selectedCarIdx);
+    });
+    document.getElementById('btn-car-next').addEventListener('click', () => {
+      if (this.mode === 'championship') {
+        this.startChampionship();
+      } else {
+        this.renderTrackCards();
+        this.showScreen('track');
+      }
+    });
+
+    // Garage back
+    document.getElementById('btn-garage-back').addEventListener('click', () => {
+      this.renderCarCards();
+      this.showScreen(this.garageReturnScreen);
+    });
+
+    // Pre-race Track & Difficulty screen
+    document.getElementById('btn-track-back').addEventListener('click', () => this.showScreen('title'));
+    document.getElementById('btn-track-start').addEventListener('click', () => {
+      if (this.mode === 'championship') {
+        this.startChampionship();
+      } else {
+        this.beginRace(this.selectedTrackIdx);
+      }
+    });
+
+    // Pause
+    document.getElementById('btn-resume').addEventListener('click', () => this.togglePause(false));
+    document.getElementById('btn-restart').addEventListener('click', () => {
+      const idx = this.mode === 'championship' ? this.championshipRound : this.selectedTrackIdx;
+      this.beginRace(idx);
+    });
+    document.getElementById('btn-quit').addEventListener('click', () => this.returnToTitle());
+
+    // Results
+    document.getElementById('btn-res-retry').addEventListener('click', () => {
+      const idx = this.mode === 'championship' ? this.championshipRound : this.selectedTrackIdx;
+      this.beginRace(idx);
+    });
+    document.getElementById('btn-res-garage').addEventListener('click', () => {
+      this.openGarage('results', this.selectedCarIdx);
+    });
+    document.getElementById('btn-res-next').addEventListener('click', () => {
+      if (this.mode === 'championship') {
+        if (this.championshipRound + 1 < TRACKS.length) {
+          this.championshipRound++;
+          this.beginRace(this.championshipRound);
+        } else {
+          this.startChampionship();
+        }
+      } else {
+        const list = this.getActiveTrackList();
+        this.selectedTrackIdx = (this.selectedTrackIdx + 1) % list.length;
+        this.beginRace(this.selectedTrackIdx);
+      }
+    });
+    document.getElementById('btn-res-menu').addEventListener('click', () => this.returnToTitle());
+  }
+
+  bindKeyboard() {
+    window.addEventListener('keydown', (e) => {
+      if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA')) {
+        return;
+      }
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
+        e.preventDefault();
+      }
+      const isSplit = this.mode === 'split';
+
+      // Player 1 keys (WASD always; Arrows also control P1 in Single-Player!)
+      if (e.code === 'KeyW' || (!isSplit && e.code === 'ArrowUp')) this.input.up = true;
+      if (e.code === 'KeyS' || (!isSplit && e.code === 'ArrowDown')) this.input.down = true;
+      if (e.code === 'KeyA' || (!isSplit && e.code === 'ArrowLeft')) this.input.left = true;
+      if (e.code === 'KeyD' || (!isSplit && e.code === 'ArrowRight')) this.input.right = true;
+      if (e.code === 'ShiftLeft' || (!isSplit && (e.code === 'ShiftRight' || e.code === 'KeyX'))) this.input.drift = true;
+      if (e.code === 'Space' || (!isSplit && e.code === 'KeyZ')) {
+        this.input.nitro = true;
+        this.nitroQueued = true;
+      }
+      if ((e.code === 'KeyE' || (!isSplit && (e.code === 'PageUp' || e.code === 'NumpadAdd'))) && !e.repeat) {
+        this.shiftUpQueued = true;
+      }
+      if ((e.code === 'KeyQ' || (!isSplit && (e.code === 'PageDown' || e.code === 'NumpadSubtract'))) && !e.repeat) {
+        this.shiftDownQueued = true;
+      }
+
+      // Player 2 keys in Local 2P Split-Screen (Arrows + Right Shift/Enter + Right Ctrl/Numpad0/Slash + [/])
+      if (isSplit) {
+        if (e.code === 'ArrowUp') this.input2.up = true;
+        if (e.code === 'ArrowDown') this.input2.down = true;
+        if (e.code === 'ArrowLeft') this.input2.left = true;
+        if (e.code === 'ArrowRight') this.input2.right = true;
+        if (e.code === 'ShiftRight' || e.code === 'Enter') this.input2.drift = true;
+        if (e.code === 'ControlRight' || e.code === 'Numpad0' || e.code === 'Slash' || e.code === 'Period') {
+          this.input2.nitro = true;
+          this.nitro2Queued = true;
+        }
+        if (e.code === 'BracketRight' && !e.repeat) this.shiftUp2Queued = true;
+        if (e.code === 'BracketLeft' && !e.repeat) this.shiftDown2Queued = true;
+      }
+
+      if ((e.code === 'KeyP' || e.code === 'Escape') && (this.screen === 'race' || this.screen === 'pause')) {
+        this.togglePause();
+      }
+      if (e.code === 'KeyM') {
+        document.getElementById('btn-audio').click();
+      }
+      if (e.code === 'KeyC') {
+        document.getElementById('btn-crt').click();
+      }
+    });
+
+    window.addEventListener('keyup', (e) => {
+      if (e.code === 'KeyW' || e.code === 'ArrowUp') {
+        if (e.code === 'KeyW' || this.mode !== 'split') this.input.up = false;
+        if (e.code === 'ArrowUp') this.input2.up = false;
+      }
+      if (e.code === 'KeyS' || e.code === 'ArrowDown') {
+        if (e.code === 'KeyS' || this.mode !== 'split') this.input.down = false;
+        if (e.code === 'ArrowDown') this.input2.down = false;
+      }
+      if (e.code === 'KeyA' || e.code === 'ArrowLeft') {
+        if (e.code === 'KeyA' || this.mode !== 'split') this.input.left = false;
+        if (e.code === 'ArrowLeft') this.input2.left = false;
+      }
+      if (e.code === 'KeyD' || e.code === 'ArrowRight') {
+        if (e.code === 'KeyD' || this.mode !== 'split') this.input.right = false;
+        if (e.code === 'ArrowRight') this.input2.right = false;
+      }
+      if (e.code === 'ShiftLeft' || e.code === 'KeyX') this.input.drift = false;
+      if (e.code === 'ShiftRight' || e.code === 'Enter') {
+        if (this.mode !== 'split') this.input.drift = false;
+        this.input2.drift = false;
+      }
+      if (e.code === 'Space' || e.code === 'KeyZ') this.input.nitro = false;
+      if (e.code === 'ControlRight' || e.code === 'Numpad0' || e.code === 'Slash' || e.code === 'Period') {
+        this.input2.nitro = false;
+      }
+    });
+
+    // Clear all held keys on window blur to prevent stuck throttle/steering when switching windows
+    window.addEventListener('blur', () => {
+      this.input.up = this.input.down = this.input.left = this.input.right = this.input.drift = this.input.nitro = false;
+      this.input2.up = this.input2.down = this.input2.left = this.input2.right = this.input2.drift = this.input2.nitro = false;
+      this.touchInput.up = this.touchInput.down = this.touchInput.left = this.touchInput.right = this.touchInput.drift = false;
+      if (this._activeTouchPointers) this._activeTouchPointers.clear();
+      this.nitroQueued = this.shiftUpQueued = this.shiftDownQueued = false;
+      this.nitro2Queued = this.shiftUp2Queued = this.shiftDown2Queued = false;
+      if (this.screen === 'race') {
+        this.togglePause(true);
+      }
+    });
+
+    window.addEventListener('gamepadconnected', () => this.pollGamepads());
+    window.addEventListener('gamepaddisconnected', () => this.pollGamepads());
+  }
+
+  updateMobileControlsVisibility() {
+    this.renderer.isMobile = this.mobileMode;
+    this.engine.isMobile = this.mobileMode;
+    const mobileBtn = document.getElementById('btn-mobile');
+    if (mobileBtn) {
+      mobileBtn.textContent = `📱 MOBILE: ${this.mobileMode ? 'ON' : 'OFF'}`;
+    }
+    const overlay = document.getElementById('mobile-controls');
+    if (overlay) {
+      const show = this.mobileMode && this.screen === 'race';
+      overlay.classList.toggle('hidden', !show);
+      if (show) {
+        this.requestWakeLock();
+      } else {
+        this.releaseWakeLock();
+        this._activeTouchPointers.clear();
+        this.touchInput.up = this.touchInput.down = this.touchInput.left = this.touchInput.right = this.touchInput.drift = false;
+        overlay.querySelectorAll('.touch-btn.pressed').forEach((b) => b.classList.remove('pressed'));
+      }
+    }
+    const gearRow = document.getElementById('touch-gear-row');
+    if (gearRow) {
+      gearRow.classList.toggle('hidden', this.gearboxMode !== 'manual');
+    }
+  }
+
+  requestWakeLock() {
+    if (!this.mobileMode || !navigator.wakeLock || this._wakeLock) return;
+    navigator.wakeLock.request('screen').then((lock) => {
+      this._wakeLock = lock;
+      lock.addEventListener('release', () => { this._wakeLock = null; });
+    }).catch(() => {});
+  }
+
+  releaseWakeLock() {
+    if (this._wakeLock) {
+      this._wakeLock.release().catch(() => {});
+      this._wakeLock = null;
+    }
+  }
+
+  initPWA() {
+    this._deferredInstallPrompt = earlyInstallPrompt;
+    const installBtn = document.getElementById('btn-install-pwa');
+    const helpModal = document.getElementById('screen-install-help');
+    const helpText = document.getElementById('install-help-text');
+    const helpClose = document.getElementById('btn-install-help-close');
+
+    // Hide install button if already running as an installed standalone PWA
+    const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+    if (isStandalone && installBtn) {
+      installBtn.classList.add('hidden');
+    }
+
+    // Register Service Worker for offline play & PWA installability
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
+
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      earlyInstallPrompt = e;
+      this._deferredInstallPrompt = e;
+      if (installBtn) {
+        installBtn.classList.remove('hidden');
+        installBtn.textContent = '⚡ INSTALAR APP';
+      }
+    });
+
+    window.addEventListener('appinstalled', () => {
+      earlyInstallPrompt = null;
+      this._deferredInstallPrompt = null;
+      if (installBtn) installBtn.classList.add('hidden');
+      if (helpModal) helpModal.classList.remove('active');
+    });
+
+    if (helpClose && helpModal) {
+      helpClose.addEventListener('click', () => helpModal.classList.remove('active'));
+    }
+
+    const copyMobBtn = document.getElementById('btn-copy-mobile-link');
+    if (copyMobBtn) {
+      copyMobBtn.addEventListener('click', async () => {
+        const info = await this.lan.fetchLanInfo();
+        const url = info?.url || location.href;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(url).catch(() => {});
+        }
+        copyMobBtn.textContent = `✅ COPIADO: ${url}`;
+        setTimeout(() => { copyMobBtn.textContent = '📱 COPIAR LINK PARA CELULAR'; }, 2200);
+      });
+    }
+
+    if (installBtn) {
+      installBtn.addEventListener('click', async () => {
+        const promptEv = this._deferredInstallPrompt || earlyInstallPrompt;
+        if (promptEv) {
+          try {
+            promptEv.prompt();
+            const choice = await promptEv.userChoice;
+            if (choice && choice.outcome === 'accepted') {
+              installBtn.classList.add('hidden');
+            }
+          } catch {
+            // fallback to easy install modal
+          }
+          earlyInstallPrompt = null;
+          this._deferredInstallPrompt = null;
+          return;
+        }
+
+        // Open Easy Install Modal (1-click PC App launcher + Mobile quick link)
+        if (helpModal && helpText) {
+          const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+          const isAndroid = /Android/i.test(navigator.userAgent);
+          if (isIOS) {
+            helpText.innerHTML =
+              '<b>📱 iPhone / iPad:</b> toque em <b>Compartilhar (⬆️)</b> → <b>"Adicionar à Tela de Início"</b>.';
+          } else if (isAndroid) {
+            helpText.innerHTML =
+              '<b>📱 Android:</b> toque no menu <b>⋮</b> no topo → <b>"Instalar app"</b> ou <b>"Adicionar à tela inicial"</b>.';
+          } else {
+            helpText.innerHTML =
+              '<b>💻 PC (1 Clique):</b> clique em <b>BAIXAR APP PARA PC</b> abaixo e dê duplo clique no arquivo para abrir o jogo em janela de app limpa (sem barra de navegador)!<br><br><b>🌐 Ou pelo navegador:</b> clique no ícone <b>⊕</b> na barra de endereço do Chrome/Edge.';
+          }
+          helpModal.classList.add('active');
+        }
+      });
+    }
+  }
+
+  bindMobileControls() {
+    const mobileBtn = document.getElementById('btn-mobile');
+    if (mobileBtn) {
+      mobileBtn.addEventListener('click', () => {
+        this.mobileMode = !this.mobileMode;
+        this.updateMobileControlsVisibility();
+      });
+    }
+
+    const pauseBtn = document.getElementById('touch-pause');
+    if (pauseBtn) {
+      pauseBtn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        if (this.screen === 'race' || this.screen === 'pause') {
+          this.togglePause();
+        }
+      });
+    }
+
+    const recomputeTouch = () => {
+      this.touchInput.up = false;
+      this.touchInput.down = false;
+      this.touchInput.left = false;
+      this.touchInput.right = false;
+      this.touchInput.drift = false;
+      for (const entry of this._activeTouchPointers.values()) {
+        if (entry.action in this.touchInput) {
+          this.touchInput[entry.action] = true;
+        }
+      }
+    };
+
+    const touchBtns = document.querySelectorAll('#mobile-controls .touch-btn');
+    touchBtns.forEach((btn) => {
+      const action = btn.dataset.action;
+      btn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        this.audio.init();
+        if (btn.setPointerCapture) {
+          try { btn.setPointerCapture(e.pointerId); } catch {}
+        }
+        btn.classList.add('pressed');
+        this._activeTouchPointers.set(e.pointerId, { action, btn });
+        if (action === 'nitro') this.nitroQueued = true;
+        else if (action === 'shiftUp') this.shiftUpQueued = true;
+        else if (action === 'shiftDown') this.shiftDownQueued = true;
+        recomputeTouch();
+      });
+
+      const release = (e) => {
+        const entry = this._activeTouchPointers.get(e.pointerId);
+        if (entry) {
+          entry.btn.classList.remove('pressed');
+          this._activeTouchPointers.delete(e.pointerId);
+          recomputeTouch();
+        } else {
+          btn.classList.remove('pressed');
+        }
+      };
+      btn.addEventListener('pointerup', release);
+      btn.addEventListener('pointercancel', release);
+    });
+
+    this.updateMobileControlsVisibility();
+  }
+
+  pollGamepads() {
+    if (!navigator.getGamepads) return;
+    let rawPads;
+    try {
+      rawPads = navigator.getGamepads();
+    } catch {
+      return;
+    }
+    const activePads = this._activePads;
+    activePads.length = 0;
+    if (rawPads) {
+      for (let i = 0; i < rawPads.length; i++) {
+        if (rawPads[i] && rawPads[i].connected) activePads.push(rawPads[i]);
+      }
+    }
+
+    // Update top-right Gamepad status chip when count changes
+    if (activePads.length !== this._lastGpCount) {
+      this._lastGpCount = activePads.length;
+      const chip = document.getElementById('gamepad-status');
+      if (chip) {
+        if (activePads.length > 0) {
+          chip.classList.remove('hidden');
+          chip.textContent = activePads.length > 1 ? `🎮 ${activePads.length} CONTROLES` : '🎮 CONTROLE ON';
+        } else {
+          chip.classList.add('hidden');
+        }
+      }
+    }
+
+    for (let pIdx = 0; pIdx < 2; pIdx++) {
+      const gp = activePads[pIdx];
+      const out = this._gpInput[pIdx];
+      const prev = this._gpPrev[pIdx];
+      if (!gp) {
+        out.up = out.down = out.left = out.right = out.drift = false;
+        prev.nitro = prev.shiftUp = prev.shiftDown = prev.pause = false;
+        continue;
+      }
+
+      const b = gp.buttons || [];
+      const btn = (idx) => !!(b[idx] && (b[idx].pressed || b[idx].value > 0.2));
+      const stickX = gp.axes && gp.axes.length > 0 ? gp.axes[0] : 0;
+
+      out.up = btn(7) || btn(0); // RT or A/Cross
+      out.down = btn(6) || btn(2); // LT or X/Square
+      out.left = stickX < -0.22 || btn(14); // Left Stick or D-Pad Left
+      out.right = stickX > 0.22 || btn(15); // Left Stick or D-Pad Right
+      out.drift = btn(1) || btn(4); // B/Circle or LB
+
+      const nitroNow = btn(3) || btn(5); // Y/Triangle or RB
+      const upNow = btn(12); // D-Pad Up
+      const downNow = btn(13); // D-Pad Down
+      const pauseNow = btn(9); // Start/Options
+
+      if (nitroNow && !prev.nitro) {
+        if (pIdx === 0) this.nitroQueued = true;
+        else this.nitro2Queued = true;
+      }
+      if (upNow && !prev.shiftUp) {
+        if (pIdx === 0) this.shiftUpQueued = true;
+        else this.shiftUp2Queued = true;
+      }
+      if (downNow && !prev.shiftDown) {
+        if (pIdx === 0) this.shiftDownQueued = true;
+        else this.shiftDown2Queued = true;
+      }
+      if (pauseNow && !prev.pause && (this.screen === 'race' || this.screen === 'pause')) {
+        this.togglePause();
+      }
+
+      prev.nitro = nitroNow;
+      prev.shiftUp = upNow;
+      prev.shiftDown = downNow;
+      prev.pause = pauseNow;
+    }
+  }
+
+  renderCarCards() {
+    const grid = document.getElementById('car-grid');
+    grid.innerHTML = '';
+    CARS.forEach((rawCar, idx) => {
+      const unlocked = this.isCarUnlocked(rawCar);
+      const upg = this.garage.upgrades[rawCar.id] || {};
+      const comps = this.garage.components[rawCar.id] || {};
+      const compCount = Object.values(comps).filter(Boolean).length;
+      const totalLv = (upg.engine || 0) + (upg.turbo || 0) + (upg.tires || 0) + (upg.gearbox || 0) + compCount;
+      const car = this.getConfiguredCar(rawCar);
+      const card = document.createElement('div');
+      card.className = `select-card ${unlocked && idx === this.selectedCarIdx ? 'selected' : ''} ${unlocked ? '' : 'locked'}`;
+
+      const preview = document.createElement('div');
+      preview.className = 'card-preview';
+      preview.style.background = 'linear-gradient(180deg, #1b2442 0%, #0d1326 100%)';
+      const sprite = createCarSprite(car.palette, 0);
+      if (!unlocked) sprite.style.opacity = '0.55';
+      preview.appendChild(sprite);
+      if (!unlocked) {
+        preview.insertAdjacentHTML('beforeend', `<span class="lock-pill">🔒 ${car.price} CR</span>`);
+      }
+
+      const statHtml = (label, val) => `
+        <div class="stat-row">
+          <span class="stat-label">${label}</span>
+          <div class="stat-bar"><div class="stat-fill" style="width:${val}%"></div></div>
+        </div>`;
+
+      card.appendChild(preview);
+      card.insertAdjacentHTML(
+        'beforeend',
+        `
+        <div class="card-title">${car.name}${totalLv > 0 ? ` <span style="color:#32ff7e;font-size:11px">+${totalLv}</span>` : ''}</div>
+        <span class="car-speed-badge">LIMITE: ${car.maxKmh} KM/H</span>
+        <div class="card-sub">${unlocked ? car.tagline : `Desbloqueie na Garagem por ${car.price} CR`}</div>
+        ${statHtml('VELOC', car.stats.speed)}
+        ${statHtml('ACEL', car.stats.accel)}
+        ${statHtml('DRIFT', car.stats.handling)}
+        ${statHtml('NITRO', car.stats.nitro)}
+        `
+      );
+
+      card.addEventListener('click', () => {
+        if (!unlocked) {
+          this.openGarage('car', idx);
+          return;
+        }
+        this.selectedCarIdx = idx;
+        this.renderCarCards();
+      });
+      grid.appendChild(card);
+    });
+  }
+
+  updateP2CarLabel() {
+    const rawCar2 = CARS[this.selectedCar2Idx] || CARS[0];
+    const el = document.getElementById('p2-car-name');
+    if (el) el.textContent = `${rawCar2.name} (${rawCar2.maxKmh})`;
+  }
+
+  openPreRaceScreen() {
+    const isChamp = this.mode === 'championship';
+    const isElim = this.mode === 'elimination';
+    const isDrift = this.mode === 'drift';
+    const isSplit = this.mode === 'split';
+    const rawCar = CARS[this.selectedCarIdx] || CARS[0];
+
+    document.getElementById('prerace-mode-tag').textContent = isChamp
+      ? `MODO CAMPEONATO (${TRACKS.length} PISTAS)`
+      : isSplit
+      ? '👥 MULTIPLAYER LOCAL 2P (TELA DIVIDIDA)'
+      : isElim
+      ? '🔥 MODO ELIMINAÇÃO (ÚLTIMO SAI A CADA VOLTA)'
+      : isDrift
+      ? '💨 DRIFT CHALLENGE (PONTOS & COMBOS)'
+      : 'CORRIDA RÁPIDA';
+    document.getElementById('prerace-title').textContent = isChamp
+      ? 'ESCOLHA A DIFICULDADE E AS VOLTAS'
+      : isSplit
+      ? 'ESCOLHA A PISTA E O CARRO DO JOGADOR 2'
+      : isElim
+      ? 'ESCOLHA A PISTA — 6 VOLTAS DE ELIMINAÇÃO'
+      : isDrift
+      ? 'ESCOLHA A PISTA E AS VOLTAS DE DRIFT'
+      : 'ESCOLHA A PISTA, VOLTAS E DIFICULDADE';
+    document.getElementById('prerace-car-chip').textContent = `${isSplit ? 'P1: ' : ''}${rawCar.name} • ${rawCar.maxKmh} KM/H`;
+    document.getElementById('btn-track-start').textContent = isChamp
+      ? '🏆 INICIAR CAMPEONATO!'
+      : isSplit
+      ? '👥 LARGAR 2P!'
+      : isElim
+      ? '🔥 LARGAR ELIMINAÇÃO!'
+      : isDrift
+      ? '💨 INICIAR DRIFT!'
+      : '🏁 LARGAR!';
+
+    // Show 2P setup bar only in Split-Screen mode
+    const splitBar = document.getElementById('split-setup-bar');
+    if (splitBar) {
+      splitBar.classList.toggle('hidden', !isSplit);
+      if (isSplit) this.updateP2CarLabel();
+    }
+
+    // Hide laps picker in Elimination mode (always 6 knockout laps)
+    const lapsGroup = document.getElementById('laps-buttons')?.closest('.pcr-mini-group');
+    if (lapsGroup) lapsGroup.style.display = isElim ? 'none' : 'flex';
+
+    if (isChamp || isDrift) this.selectedTrackIdx = 0;
+    this.renderTrackCards();
+    this.showScreen('track');
+  }
+
+  getActiveTrackList() {
+    return this.mode === 'drift' ? [DRIFT_TRACK, ...TRACKS] : TRACKS;
+  }
+
+  renderTrackCards() {
+    const grid = document.getElementById('track-grid');
+    grid.innerHTML = '';
+    const list = this.getActiveTrackList();
+    if (this.selectedTrackIdx >= list.length) this.selectedTrackIdx = 0;
+    list.forEach((tr, idx) => {
+      const card = document.createElement('div');
+      card.className = `select-card ${idx === this.selectedTrackIdx ? 'selected' : ''}`;
+      if (tr.exclusiveDrift) {
+        card.style.borderColor = idx === this.selectedTrackIdx ? '#facc15' : '#d946ef';
+      }
+      const best = this.records[tr.id] ? formatTime(this.records[tr.id]) : '--:--.--';
+
+      const lapsLabel = this.mode === 'elimination' ? `${TOTAL_AI_CARS} Voltas (Eliminação)` : `${this.selectedLaps} ${this.selectedLaps === 1 ? 'Volta' : 'Voltas'}`;
+      const exclBadge = tr.exclusiveDrift ? `<span class="lock-pill" style="border-color:#e879f9;color:#e879f9">★ EXCLUSIVO</span>` : '';
+      card.innerHTML = `
+        <div class="card-preview" style="background: linear-gradient(180deg, ${tr.skyTop} 0%, ${tr.skyBot} 55%, ${tr.groundLight} 56%, ${tr.roadDark} 100%);">
+          ${exclBadge}
+          <span style="font-weight:900;font-size:11px;background:rgba(0,0,0,0.55);padding:3px 7px;border-radius:3px;">${tr.region.toUpperCase()}</span>
+        </div>
+        <div class="card-title">${tr.name}</div>
+        <div class="card-sub">Dificuldade: <strong>${tr.difficulty}</strong> • ${lapsLabel}</div>
+        <div class="track-meta">
+          <span>MELHOR VOLTA</span>
+          <span style="color:#ffcc00;font-weight:900">${best}</span>
+        </div>
+      `;
+
+      card.addEventListener('click', () => {
+        this.selectedTrackIdx = idx;
+        this.renderTrackCards();
+      });
+      grid.appendChild(card);
+    });
+  }
+
+  startChampionship() {
+    this.championshipRound = 0;
+    this.championshipPoints = { VOCÊ: 0 };
+    for (const d of AI_DRIVERS) {
+      this.championshipPoints[d.name] = 0;
+    }
+    this.beginRace(0);
+  }
+
+  beginRace(trackIdx) {
+    this.audio.init();
+    const list = this.getActiveTrackList();
+    const track = list[trackIdx % list.length];
+    const baseCar = CARS[this.selectedCarIdx];
+    const car = this.getConfiguredCar(baseCar);
+    this.syncCarSprites(baseCar);
+
+    let car2 = null;
+    if (this.mode === 'split') {
+      const baseCar2 = CARS[this.selectedCar2Idx] || CARS[0];
+      car2 = this.getConfiguredCar(baseCar2);
+      this.syncCarSprites(baseCar2);
+    }
+
+    const difficulty = DIFFICULTIES[this.selectedDifficultyIdx];
+    const raceType =
+      this.mode === 'elimination'
+        ? 'elimination'
+        : this.mode === 'drift'
+        ? 'drift'
+        : this.mode === 'split'
+        ? 'split'
+        : 'standard';
+    this.resultsShown = false;
+    this.engine.startRace(track, car, difficulty, this.gearboxMode, this.selectedLaps, raceType, car2);
+    this.audio.startMusic(track.musicTrack);
+    this.showScreen('race');
+  }
+
+  togglePause(forceState) {
+    const shouldPause = typeof forceState === 'boolean' ? forceState : this.screen === 'race';
+    if (shouldPause) {
+      this.audio.updateEngine(0, 1, false, false, false);
+      this.showScreen('pause');
+    } else {
+      this.showScreen('race');
+    }
+  }
+
+  returnToTitle() {
+    if (this.lan && this.lan.room) {
+      this.lan.leaveRoom();
+    }
+    this.audio.stopMusic();
+    this.audio.updateEngine(0, 1, false, false, false);
+    this.startAttractMode();
+    this.showScreen('title');
+  }
+
+  setupLanCallbacks() {
+    this.lan.onRoomState = (room) => {
+      this.renderLanRoom(room);
+    };
+    this.lan.onRaceStart = (room) => {
+      this.startLanRace(room);
+    };
+    this.lan.onPeerState = (msg) => {
+      if (this.engine && this.engine.raceType === 'lan') {
+        this.engine.applyRemoteState(msg);
+      }
+    };
+    this.lan.onPlayerLeft = (id) => {
+      if (this.engine && this.engine.raceType === 'lan') {
+        this.engine.removeRemotePlayer(id);
+      }
+    };
+    this.lan.onError = (message) => {
+      this.showLanStatus(message);
+    };
+    this.lan.onDisconnect = () => {
+      if (this.screen === 'lan') {
+        this.showLanStatus('Conexão com o servidor LAN perdida. Verifique se o server.js está ativo.');
+        document.getElementById('lan-connect-view')?.classList.remove('hidden');
+        document.getElementById('lan-room-view')?.classList.add('hidden');
+      }
+    };
+  }
+
+  showLanStatus(text) {
+    const el = document.getElementById('lan-status-msg');
+    if (!el) return;
+    if (!text) {
+      el.classList.add('hidden');
+      el.textContent = '';
+    } else {
+      el.textContent = text;
+      el.classList.remove('hidden');
+    }
+  }
+
+  getLanProfile() {
+    const rawCar = CARS[this.selectedCarIdx] || CARS[0];
+    const nameInput = document.getElementById('lan-player-name');
+    const name = (nameInput?.value || 'PILOTO').trim().slice(0, 14).toUpperCase() || 'PILOTO';
+    return {
+      name,
+      carId: rawCar.id,
+      carName: rawCar.name,
+      paintId: this.garage.activePaints[rawCar.id] || 'stock',
+    };
+  }
+
+  bindLanUI() {
+    // Populate track dropdown for LAN Host
+    const trackSel = document.getElementById('lan-track-select');
+    if (trackSel) {
+      trackSel.innerHTML = TRACKS.map((t, i) => `<option value="${i}">${t.name} (${t.region})</option>`).join('');
+    }
+
+    const pushHostSettings = () => {
+      if (!this.lan.room || this.lan.room.hostId !== this.lan.myId) return;
+      this.lan.updateSettings({
+        trackIdx: Number(document.getElementById('lan-track-select')?.value || 0),
+        laps: Number(document.getElementById('lan-laps-select')?.value || 3),
+        difficultyIdx: Number(document.getElementById('lan-diff-select')?.value || 1),
+        gearboxMode: this.gearboxMode,
+      });
+    };
+    document.getElementById('lan-track-select')?.addEventListener('change', pushHostSettings);
+    document.getElementById('lan-laps-select')?.addEventListener('change', pushHostSettings);
+    document.getElementById('lan-diff-select')?.addEventListener('change', pushHostSettings);
+
+    document.getElementById('lan-url-chip')?.addEventListener('click', () => {
+      if (!this.lanUrl) return;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(this.lanUrl).catch(() => {});
+      }
+      const el = document.getElementById('lan-url-chip');
+      if (el) {
+        el.textContent = `✅ COPIADO: ${this.lanUrl}`;
+        setTimeout(() => { el.textContent = `🔗 ${this.lanUrl}`; }, 1800);
+      }
+    });
+
+    document.getElementById('btn-lan-refresh')?.addEventListener('click', () => this.refreshLanInfo());
+
+    document.getElementById('btn-lan-create')?.addEventListener('click', async () => {
+      this.showLanStatus('');
+      const ok = await this.lan.connect();
+      if (!ok) {
+        this.showLanStatus('Não foi possível conectar ao WebSocket LAN. Inicie o servidor com "node server.js".');
+        return;
+      }
+      this.lan.createRoom(this.getLanProfile(), {
+        trackIdx: this.selectedTrackIdx % TRACKS.length,
+        laps: this.selectedLaps,
+        difficultyIdx: this.selectedDifficultyIdx,
+        gearboxMode: this.gearboxMode,
+      });
+    });
+
+    document.getElementById('btn-lan-join')?.addEventListener('click', async () => {
+      const code = (document.getElementById('lan-code-input')?.value || '').trim().toUpperCase();
+      if (code.length < 4) {
+        this.showLanStatus('Digite o código de 4 letras da sala!');
+        return;
+      }
+      this.showLanStatus('');
+      const ok = await this.lan.connect();
+      if (!ok) {
+        this.showLanStatus('Não foi possível conectar ao servidor LAN.');
+        return;
+      }
+      this.lan.joinRoom(code, this.getLanProfile());
+    });
+
+    document.getElementById('btn-lan-start')?.addEventListener('click', () => {
+      this.lan.startRace();
+    });
+
+    document.getElementById('btn-lan-leave')?.addEventListener('click', () => {
+      this.lan.leaveRoom();
+      document.getElementById('lan-room-view')?.classList.add('hidden');
+      document.getElementById('lan-connect-view')?.classList.remove('hidden');
+      this.refreshLanInfo();
+    });
+
+    document.getElementById('btn-lan-back')?.addEventListener('click', () => {
+      if (this.lan.room) this.lan.leaveRoom();
+      this.showScreen('title');
+    });
+  }
+
+  async openLanLobby() {
+    this.showLanStatus('');
+    const rawCar = CARS[this.selectedCarIdx] || CARS[0];
+    const carEl = document.getElementById('lan-my-car');
+    if (carEl) carEl.textContent = `${rawCar.name} (${rawCar.maxKmh} KM/H)`;
+
+    document.getElementById('lan-connect-view')?.classList.remove('hidden');
+    document.getElementById('lan-room-view')?.classList.add('hidden');
+    this.showScreen('lan');
+    await this.lan.connect();
+    await this.refreshLanInfo();
+  }
+
+  escapeHtml(str) {
+    return String(str || '').replace(/[&<>"']/g, (ch) => (
+      ch === '&' ? '&amp;' : ch === '<' ? '&lt;' : ch === '>' ? '&gt;' : ch === '"' ? '&quot;' : '&#39;'
+    ));
+  }
+
+  async refreshLanInfo() {
+    const info = await this.lan.fetchLanInfo();
+    const urlChip = document.getElementById('lan-url-chip');
+    const listEl = document.getElementById('lan-open-rooms');
+    if (!info) {
+      if (urlChip) urlChip.textContent = '⚠ SERVIDOR LAN OFF';
+      if (listEl) listEl.innerHTML = '<div class="lan-empty">Servidor LAN indisponível. Execute "node server.js".</div>';
+      return;
+    }
+    this.lanUrl = info.url;
+    if (urlChip) urlChip.textContent = `🔗 ${info.url}`;
+
+    if (!listEl) return;
+    if (!info.rooms || info.rooms.length === 0) {
+      listEl.innerHTML = '<div class="lan-empty">Nenhuma sala aberta na rede. Clique em CRIAR SALA LAN!</div>';
+      return;
+    }
+    listEl.innerHTML = '';
+    for (const r of info.rooms) {
+      const tr = TRACKS[r.trackIdx % TRACKS.length] || TRACKS[0];
+      const row = document.createElement('div');
+      row.className = 'lan-room-item';
+      row.innerHTML = `
+        <div>
+          <strong style="color:#00e5ff">${this.escapeHtml(r.code)}</strong> • ${this.escapeHtml(r.hostName)}<br>
+          <span style="font-size:10px;color:#94a3b8">${this.escapeHtml(tr.name)} • ${Number(r.laps) || 3}V • ${Number(r.players) || 1}/${Number(r.maxPlayers) || 4} jog.</span>
+        </div>
+        <button class="garage-mini-btn select-btn">ENTRAR</button>
+      `;
+      row.querySelector('button').addEventListener('click', async () => {
+        this.showLanStatus('');
+        const ok = await this.lan.connect();
+        if (ok) this.lan.joinRoom(r.code, this.getLanProfile());
+      });
+      listEl.appendChild(row);
+    }
+  }
+
+  renderLanRoom(room) {
+    document.getElementById('lan-connect-view')?.classList.add('hidden');
+    document.getElementById('lan-room-view')?.classList.remove('hidden');
+    document.getElementById('lan-room-code').textContent = room.code;
+    document.getElementById('lan-player-count').textContent = `${room.players.length}/4 JOGADORES`;
+
+    const isHost = room.hostId === this.lan.myId;
+    const listEl = document.getElementById('lan-players-list');
+    if (listEl) {
+      listEl.innerHTML = room.players
+        .map(
+          (pl) => `
+          <div class="lan-player-row ${pl.id === this.lan.myId ? 'is-me' : ''}">
+            <span><b>${this.escapeHtml(pl.name)}</b> ${pl.isHost ? '<span style="color:#ffcc00">[HOST]</span>' : ''}</span>
+            <span style="color:#32ff7e">${this.escapeHtml(pl.carName)}</span>
+          </div>`
+        )
+        .join('');
+    }
+
+    const trackSel = document.getElementById('lan-track-select');
+    const lapsSel = document.getElementById('lan-laps-select');
+    const diffSel = document.getElementById('lan-diff-select');
+    if (trackSel) { trackSel.value = String(room.settings.trackIdx || 0); trackSel.disabled = !isHost; }
+    if (lapsSel) { lapsSel.value = String(room.settings.laps || 3); lapsSel.disabled = !isHost; }
+    if (diffSel) { diffSel.value = String(room.settings.difficultyIdx ?? 1); diffSel.disabled = !isHost; }
+
+    document.getElementById('btn-lan-start')?.classList.toggle('hidden', !isHost);
+    document.getElementById('lan-guest-wait')?.classList.toggle('hidden', isHost);
+  }
+
+  startLanRace(room) {
+    this.audio.init();
+    this.mode = 'lan';
+    const track = TRACKS[(room.settings.trackIdx || 0) % TRACKS.length];
+    const baseCar = CARS[this.selectedCarIdx] || CARS[0];
+    const car = this.getConfiguredCar(baseCar);
+    this.syncCarSprites(baseCar);
+    const difficulty = DIFFICULTIES[room.settings.difficultyIdx ?? 1] || DIFFICULTIES[1];
+    const laps = room.settings.laps || 3;
+
+    this.resultsShown = false;
+    this.engine.startRace(track, car, difficulty, this.gearboxMode, laps, 'lan');
+    this.engine.setLanRoster(room.players, this.lan.myId);
+    this.audio.startMusic(track.musicTrack);
+    this.showScreen('race');
+  }
+
+  showRaceResults() {
+    this.resultsShown = true;
+    const p = this.engine.player;
+    const track = this.engine.track.config;
+    this.saveRecord(track.id, p.bestLap);
+
+    const pos = this.engine.playerEliminated
+      ? this.engine.activeRacers
+      : this.engine.finishOrder.findIndex((e) => e.isPlayer) + 1;
+    const diff = this.engine.difficulty;
+    const isElim = this.engine.raceType === 'elimination';
+    const isDrift = this.engine.raceType === 'drift';
+    const isSplit = this.engine.raceType === 'split' && !!this.engine.player2;
+    const tel = p.telemetry || { maxKmh: 0, overtakes: 0, perfectShifts: 0, driftTime: 0, collisions: 0, pitStops: 0 };
+
+    if (isSplit) {
+      const p1Pos = this.engine.finishOrder.findIndex((e) => e.playerNum === 1) + 1;
+      const p2Pos = this.engine.finishOrder.findIndex((e) => e.playerNum === 2) + 1;
+      const winnerLabel = p1Pos < p2Pos ? '🏆 VITÓRIA DO JOGADOR 1!' : '🏆 VITÓRIA DO JOGADOR 2!';
+      const p2 = this.engine.player2;
+      const earned = 500;
+      this.garage.credits += earned;
+      this.saveGarage();
+
+      document.getElementById('res-track-name').textContent = `${track.name} — 2P LOCAL (${diff.label})`;
+      document.getElementById('res-headline').textContent = winnerLabel;
+      document.getElementById('res-stats').innerHTML = `
+        <div class="stat-pill"><span class="k" style="color:#00e5ff">JOGADOR 1</span><span class="v">${p1Pos}º (${formatTime(p.finished ? p.finishTime : p.totalTime)})</span></div>
+        <div class="stat-pill"><span class="k" style="color:#facc15">JOGADOR 2</span><span class="v">${p2Pos}º (${formatTime(p2.finished ? p2.finishTime : p2.totalTime)})</span></div>
+        <div class="stat-pill"><span class="k">BÔNUS 2P</span><span class="v" style="color:#32ff7e">+${earned} CR</span></div>
+      `;
+      let telEl = document.getElementById('res-telemetry');
+      if (telEl) telEl.innerHTML = `<span>🎮 P1: <b>${this.engine.carDef.name}</b></span><span>🎮 P2: <b>${this.engine.carDef2.name}</b></span>`;
+      let rewardEl = document.getElementById('res-reward-detail');
+      if (rewardEl) rewardEl.textContent = `💰 Saldo da Garagem: ${this.garage.credits} CR`;
+      document.getElementById('res-standings-wrap').classList.add('hidden');
+      document.getElementById('btn-res-next').textContent = 'PRÓXIMA PISTA →';
+      this.showScreen('results');
+      return;
+    }
+
+    if (isDrift) {
+      const laps = track.laps || this.selectedLaps || 3;
+      const score = Math.round(p.driftScore);
+      const goldTarget = laps * 10000;
+      const silverTarget = laps * 6500;
+      const bronzeTarget = laps * 3500;
+      const medal = score >= goldTarget ? '🥇 OURO' : score >= silverTarget ? '🥈 PRATA' : score >= bronzeTarget ? '🥉 BRONZE' : 'SEM MEDALHA';
+      const medalReward = score >= goldTarget ? 1800 : score >= silverTarget ? 1100 : score >= bronzeTarget ? 600 : 250;
+      const shiftBonus = Math.min(200, tel.perfectShifts * 20);
+      const earnedCredits = medalReward + shiftBonus;
+
+      this.garage.credits += earnedCredits;
+      this.saveGarage();
+
+      document.getElementById('res-track-name').textContent = `${track.name} — DRIFT CHALLENGE (${laps} VOLTAS)`;
+      document.getElementById('res-headline').textContent = `💨 ${medal} — ${score} PTS!`;
+      document.getElementById('res-stats').innerHTML = `
+        <div class="stat-pill"><span class="k">PONTUAÇÃO</span><span class="v" style="color:#e879f9">${score}</span></div>
+        <div class="stat-pill"><span class="k">TEMPO EM DRIFT</span><span class="v">${tel.driftTime.toFixed(1)}s</span></div>
+        <div class="stat-pill"><span class="k">PRÊMIO</span><span class="v" style="color:#32ff7e">+${earnedCredits} CR</span></div>
+      `;
+      let telEl = document.getElementById('res-telemetry');
+      if (!telEl) {
+        telEl = document.createElement('div');
+        telEl.id = 'res-telemetry';
+        telEl.className = 'telemetry-strip';
+        document.getElementById('res-stats').insertAdjacentElement('afterend', telEl);
+      }
+      telEl.innerHTML = `
+        <span>🥉 Bronze: <b>${bronzeTarget}</b></span>
+        <span>🥈 Prata: <b>${silverTarget}</b></span>
+        <span>🥇 Ouro: <b>${goldTarget}</b></span>
+        <span>🚀 Vel. Máx: <b>${tel.maxKmh} km/h</b></span>
+      `;
+      let rewardEl = document.getElementById('res-reward-detail');
+      if (!rewardEl) {
+        rewardEl = document.createElement('div');
+        rewardEl.id = 'res-reward-detail';
+        rewardEl.className = 'reward-banner';
+        telEl.insertAdjacentElement('afterend', rewardEl);
+      }
+      rewardEl.textContent = `💰 Saldo atual: ${this.garage.credits} CR`;
+      document.getElementById('res-standings-wrap').classList.add('hidden');
+      document.getElementById('btn-res-next').textContent = 'PRÓXIMA PISTA →';
+      this.showScreen('results');
+      return;
+    }
+
+    // Calculate race coin reward (position + difficulty + manual + elimination + telemetry bonuses!)
+    const baseReward = RACE_REWARDS[Math.min(pos - 1, RACE_REWARDS.length - 1)] || 300;
+    const diffBonusMult = diff.id === 'hard' ? 1.35 : diff.id === 'medium' ? 1.15 : 1.0;
+    const manualBonusMult = this.gearboxMode === 'manual' ? 1.2 : 1.0;
+    const elimBonusMult = isElim && !this.engine.playerEliminated ? 1.3 : 1.0;
+    const raceCash = Math.round((baseReward * diffBonusMult * manualBonusMult * elimBonusMult) / 10) * 10;
+
+    const cleanBonus = tel.collisions === 0 ? 150 : 0;
+    const overtakeBonus = Math.min(250, tel.overtakes * 25);
+    const shiftBonus = Math.min(200, tel.perfectShifts * 20);
+    const earnedCredits = raceCash + cleanBonus + overtakeBonus + shiftBonus;
+
+    this.garage.credits += earnedCredits;
+    this.saveGarage();
+
+    const bonusTags = [];
+    if (diff.id === 'medium') bonusTags.push('+15% Médio');
+    if (diff.id === 'hard') bonusTags.push('+35% Difícil');
+    if (this.gearboxMode === 'manual') bonusTags.push('+20% Manual');
+    if (isElim && !this.engine.playerEliminated) bonusTags.push('+30% Eliminação');
+    if (cleanBonus > 0) bonusTags.push(`+${cleanBonus} Corrida Limpa`);
+    if (overtakeBonus > 0) bonusTags.push(`+${overtakeBonus} Ultrapass.`);
+    if (shiftBonus > 0) bonusTags.push(`+${shiftBonus} Trocas Perf.`);
+
+    document.getElementById('res-track-name').textContent = `${track.name} — ${track.region.toUpperCase()} • ${diff.label}${isElim ? ' • ELIMINAÇÃO' : ''}`;
+    document.getElementById('res-headline').textContent = this.engine.playerEliminated
+      ? `💀 ELIMINADO (${pos}º LUGAR)`
+      : isElim
+      ? '🔥 CAMPEÃO DA ELIMINAÇÃO!'
+      : pos === 1
+      ? '🏆 1º LUGAR — VITÓRIA!'
+      : pos <= 3
+      ? `🥈 ${pos}º LUGAR — PÓDIO!`
+      : `${pos}º LUGAR`;
+
+    document.getElementById('res-stats').innerHTML = `
+      <div class="stat-pill"><span class="k">POSIÇÃO</span><span class="v">${pos}º / ${TOTAL_AI_CARS + 1}</span></div>
+      <div class="stat-pill"><span class="k">TEMPO TOTAL</span><span class="v">${formatTime(p.totalTime)}</span></div>
+      <div class="stat-pill"><span class="k">PRÊMIO TOTAL</span><span class="v" style="color:#32ff7e">+${earnedCredits} CR</span></div>
+    `;
+
+    // Post-Race Telemetry Strip
+    let telEl = document.getElementById('res-telemetry');
+    if (!telEl) {
+      telEl = document.createElement('div');
+      telEl.id = 'res-telemetry';
+      telEl.className = 'telemetry-strip';
+      document.getElementById('res-stats').insertAdjacentElement('afterend', telEl);
+    }
+    telEl.innerHTML = `
+      <span>🚀 VEL. MÁX: <b>${tel.maxKmh} km/h</b></span>
+      <span>⚡ ULTRAPASS.: <b>${tel.overtakes}</b></span>
+      <span>🎯 TROCAS PERF.: <b>${tel.perfectShifts}</b></span>
+      <span>💨 DRIFT: <b>${tel.driftTime.toFixed(1)}s</b></span>
+      <span>🔧 CARRO: <b>${Math.round(p.health)}%</b></span>
+    `;
+
+    let rewardEl = document.getElementById('res-reward-detail');
+    if (!rewardEl) {
+      rewardEl = document.createElement('div');
+      rewardEl.id = 'res-reward-detail';
+      rewardEl.className = 'reward-banner';
+      telEl.insertAdjacentElement('afterend', rewardEl);
+    }
+    rewardEl.textContent = `💰 Saldo: ${this.garage.credits} CR${bonusTags.length ? ` (${bonusTags.join(' • ')})` : ''}`;
+
+    const standingsWrap = document.getElementById('res-standings-wrap');
+    const btnNext = document.getElementById('btn-res-next');
+
+    if (this.mode === 'championship') {
+      this.engine.finishOrder.forEach((entry, idx) => {
+        const pts = POINTS_TABLE[idx] || 0;
+        this.championshipPoints[entry.name] = (this.championshipPoints[entry.name] || 0) + pts;
+      });
+
+      const sorted = Object.entries(this.championshipPoints).sort((a, b) => b[1] - a[1]);
+      const list = document.getElementById('res-standings');
+      list.innerHTML = sorted
+        .slice(0, 8)
+        .map(
+          ([name, pts], i) =>
+            `<div class="standing-row ${name === 'VOCÊ' ? 'is-player' : ''}"><span>${i + 1}. ${name}</span><span>${pts} PTS</span></div>`
+        )
+        .join('');
+
+      standingsWrap.classList.remove('hidden');
+      const isFinalRound = this.championshipRound + 1 >= TRACKS.length;
+      btnNext.textContent = isFinalRound ? '🏆 NOVO CAMPEONATO' : `PRÓXIMA: ${TRACKS[this.championshipRound + 1].name} →`;
+    } else {
+      standingsWrap.classList.add('hidden');
+      btnNext.textContent = 'PRÓXIMA PISTA →';
+    }
+
+    this.showScreen('results');
+  }
+
+  loop(now) {
+    if (document.hidden) {
+      this.lastTime = now;
+      requestAnimationFrame((t) => this.loop(t));
+      return;
+    }
+    const rawDt = (now - this.lastTime) / 1000;
+    const dt = isFinite(rawDt) ? Math.max(0, Math.min(0.05, rawDt)) : 0;
+    this.lastTime = now;
+
+    // Adaptive performance scaler: keeps browser smooth at 60fps even on budget phones or 2P Split-Screen
+    if (this.screen === 'race' && rawDt > 0 && rawDt < 0.2) {
+      this._avgFrameMs = this._avgFrameMs * 0.94 + rawDt * 1000 * 0.06;
+      const minScale = this.mobileMode ? 0.65 : 0.72;
+      if (this._avgFrameMs > 21 && this.renderer.perfScale > minScale) {
+        this.renderer.perfScale = Math.max(minScale, this.renderer.perfScale - 0.025);
+      } else if (this._avgFrameMs < 15.8 && this.renderer.perfScale < 1.0) {
+        this.renderer.perfScale = Math.min(1.0, this.renderer.perfScale + 0.01);
+      }
+    }
+
+    const STEP = 1 / 60;
+    this.accumulator += dt;
+
+    try {
+      this.pollGamepads();
+      const maxSubsteps = this.mobileMode ? 2 : 4;
+      let substeps = 0;
+      while (this.accumulator >= STEP && substeps < maxSubsteps) {
+        substeps++;
+        if (this.screen === 'race') {
+          const gp1 = this._gpInput[0];
+          const ti = this.touchInput;
+          const fi = this._frameInput;
+          fi.up = this.input.up || gp1.up || ti.up;
+          fi.down = this.input.down || gp1.down || ti.down;
+          fi.left = this.input.left || gp1.left || ti.left;
+          fi.right = this.input.right || gp1.right || ti.right;
+          fi.drift = this.input.drift || gp1.drift || ti.drift;
+          fi.nitro = this.nitroQueued;
+          fi.shiftUp = this.shiftUpQueued;
+          fi.shiftDown = this.shiftDownQueued;
+          this.nitroQueued = false;
+          this.shiftUpQueued = false;
+          this.shiftDownQueued = false;
+
+          let fi2 = null;
+          if (this.mode === 'split') {
+            const gp2 = this._gpInput[1];
+            fi2 = this._frameInput2;
+            fi2.up = this.input2.up || gp2.up;
+            fi2.down = this.input2.down || gp2.down;
+            fi2.left = this.input2.left || gp2.left;
+            fi2.right = this.input2.right || gp2.right;
+            fi2.drift = this.input2.drift || gp2.drift;
+            fi2.nitro = this.nitro2Queued;
+            fi2.shiftUp = this.shiftUp2Queued;
+            fi2.shiftDown = this.shiftDown2Queued;
+            this.nitro2Queued = false;
+            this.shiftUp2Queued = false;
+            this.shiftDown2Queued = false;
+          }
+
+          this.engine.update(STEP, fi, fi2);
+
+          if (this.mode === 'lan') {
+            this.lan.sendRaceState(this.engine.player, now, this.engine.phase === 'finished');
+          }
+
+          if (this.engine.phase === 'finished' && !this.resultsShown) {
+            this.showRaceResults();
+          }
+        } else if (this.screen === 'car' || this.screen === 'track') {
+          // Gentle attract-mode cruise in the background
+          this.engine.player.z = (this.engine.player.z + 5200 * STEP) % this.engine.track.trackLength;
+          const seg = this.engine.findSegment(this.engine.player.z);
+          this.engine.skyOffset += seg.curve * 0.4 * STEP * 18;
+          this.engine.hillOffset += seg.curve * 0.4 * STEP * 42;
+        }
+        this.accumulator -= STEP;
+      }
+      if (this.accumulator > STEP * 4) this.accumulator = 0;
+
+      if (this.screen === 'title' || this.screen === 'garage' || this.screen === 'lan') {
+        this.renderer.renderGarageScene(this.screen === 'title');
+      } else {
+        const showHud = this.screen === 'race' || this.screen === 'pause' || this.screen === 'results';
+        this.renderer.render(this.engine, showHud);
+      }
+    } catch (err) {
+      if (!this._loggedLoopErr) {
+        this._loggedLoopErr = true;
+        console.error('TURBO APEX 16 loop error:', err);
+      }
+    }
+
+    requestAnimationFrame((t) => this.loop(t));
+  }
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+  new TurboApexApp();
+});

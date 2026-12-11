@@ -1,0 +1,39 @@
+{
+  "name": "TURBO APEX 16 — Arcade Racing",
+  "short_name": "TURBO APEX 16",
+  "description": "Jogo de corrida arcade 16-bit retrô com Drift, Pit-Stop, Garagem, 2P Local, Controle e Multiplayer LAN.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "landscape",
+  "background_color": "#090b14",
+  "theme_color": "#090b14",
+  "categories": ["games", "racing"],
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

@@ -1,0 +1,2409 @@
+// Race simulation engine: player physics, Drift, Slipstream (Vácuo), Nitro, and 12 AI rivals
+
+import {
+  SEGMENT_LENGTH,
+  CAMERA_HEIGHT,
+  CAMERA_DEPTH,
+  AI_DRIVERS,
+  TOTAL_AI_CARS,
+  MIN_SPEED_LIMIT_KMH,
+  MAX_SPEED_LIMIT_KMH,
+  DEFAULT_SPEED_LIMIT_KMH,
+  kmhToSpeed,
+  DIFFICULTIES,
+} from './config.js';
+import { buildTrack } from './track.js';
+
+export function clamp(val, min, max) {
+  return Math.max(min, Math.min(max, val));
+}
+
+const GEAR_RATIOS = [0.22, 0.40, 0.58, 0.75, 0.90, 1.0];
+const GEAR_TORQUE_MULTS = [1.32, 1.14, 0.98, 0.85, 0.72, 0.58];
+const CANDIDATE_LANES = [-0.68, 0, 0.68];
+const MAX_GEARS = 6;
+const IDLE_RPM = 1200;
+const REDLINE_RPM = 9000;
+
+export class RaceEngine {
+  constructor(audio) {
+    this.audio = audio;
+    this.track = null;
+    this.carDef = null;
+    this.difficulty = DIFFICULTIES[1];
+    this.gearboxMode = 'auto'; // 'auto' | 'manual'
+    this.maxPlayerKmh = DEFAULT_SPEED_LIMIT_KMH;
+    this.maxPlayerSpeed = kmhToSpeed(DEFAULT_SPEED_LIMIT_KMH);
+    this.isMobile = false;
+    this.resetState();
+  }
+
+  resetState() {
+    this.phase = 'idle'; // 'countdown' | 'racing' | 'finished'
+    this.countdownTimer = 3.2;
+    this.lastBeep = 4;
+
+    this.player = {
+      x: 0, // -1..1 on road
+      z: 0, // position along track
+      speed: 0,
+      steer: 0, // -1..1 smoothed
+      steerInput: 0, // -1..1 progressive analog-like steering ramp
+      latVel: 0, // smooth lateral velocity (tire inertia & grip model)
+      visualSteer: 0, // -2..2
+      turnRoll: 0, // -1..1 smooth cornering body roll & suspension weight transfer
+      camRoll: 0, // smooth horizon camera bank angle (radians)
+      camFovMult: 1.0, // smooth speed & boost dynamic FOV multiplier
+      lap: 1,
+      totalDistance: 0,
+      lapTime: 0,
+      bestLap: Infinity,
+      totalTime: 0,
+
+      // Nitro
+      nitroCharges: 3,
+      nitroTimer: 0,
+
+      // Drift (3-tier charge + smooth counter-steer slip angle + Drift Challenge scoring)
+      drifting: false,
+      driftDir: 0, // -1 or 1
+      driftAngle: 0, // -1..1 visual/physical rear slip angle
+      driftCharge: 0, // seconds charged
+      driftTier: 0, // 0, 1 (Blue), 2 (Gold), 3 (Ultra Magenta)
+      driftBoostTimer: 0,
+      driftBoostPower: 1.2,
+      driftScore: 0,
+      driftPending: 0,
+      driftCombo: 1,
+      driftComboTimer: 0,
+
+      // Slipstream (Vácuo) & Slingshot Overtake Technique
+      slipstream: 0, // 0..1
+      slipstreamActive: false,
+      slingshotTimer: 0, // carryover boost when pulling out of draft to overtake!
+      nearMissCooldown: 0,
+      draftTargetId: -1,
+
+      // Gearbox & RPM
+      gear: 1,
+      rpm: IDLE_RPM,
+      rpmNorm: 0.12,
+      shiftCutTimer: 0,
+      shiftBoostTimer: 0,
+      backfireTimer: 0,
+      revLimiterHit: false,
+
+      // Fuel, Tires, Damage & Pit-Stop (Classic Top Gear)
+      fuel: 100, // 0..100
+      tires: 100, // 0..100
+      tireBlown: false,
+      lowTireWarned: false,
+      health: 100, // 0..100 structural/engine integrity
+      criticalDamage: false,
+      lowHealthWarned: false,
+      pitting: false,
+      pitProgress: 0, // 0..1 pit stop animation timeline
+      pitJackLift: 0, // 0..1 hydraulic jack lift height
+      pitGunFired: 0, // tracks wheel gun sound bursts
+      pitCooldown: 0,
+      refuelTickTimer: 0,
+      lowFuelBeepTimer: 0,
+      lowFuelWarned: false,
+
+      // Telemetry for Post-Race Report
+      telemetry: {
+        maxKmh: 0,
+        overtakes: 0,
+        perfectShifts: 0,
+        driftTime: 0,
+        collisions: 0,
+        pitStops: 0,
+      },
+      prevPosition: TOTAL_AI_CARS + 1,
+
+      // Feedback
+      offRoad: false,
+      onCurb: false,
+      inTunnel: false,
+      braking: false,
+      oilSlipTimer: 0,
+      oilSlipDir: 0,
+      oilWarningAhead: false,
+      oilWarningSide: 0,
+      oilLeakCooldown: 5,
+      bumpVelX: 0,
+      hitCooldown: 0,
+      bannerText: '',
+      bannerColor: '#ffcc00',
+      bannerTimer: 0,
+      bannerDuration: 1.0,
+      posPopTimer: 0,
+      posPopUp: true,
+      accelPitch: 0, // -1 (braking dive) .. +1 (acceleration squat)
+      finished: false,
+      finishTime: 0,
+    };
+
+    this.player2 = null;
+    this.carDef2 = null;
+    this.maxPlayer2Kmh = DEFAULT_SPEED_LIMIT_KMH;
+    this.maxPlayer2Speed = kmhToSpeed(DEFAULT_SPEED_LIMIT_KMH);
+    this.position2 = TOTAL_AI_CARS + 1;
+    this.skyOffset2 = 0;
+    this.hillOffset2 = 0;
+    this.splitFinishTimer = -1;
+
+    this.aiCars = [];
+    this.remotePlayers = new Map();
+    this.particles = [];
+    this._dirtyCarSegments = [];
+    this._obstacles = [];
+    this.dynamicOilCount = 0;
+    this.skyOffset = 0;
+    this.hillOffset = 0;
+    this.shakeTimer = 0;
+    this.shakeIntensity = 0;
+    this.hitFlash = 0;
+    this.weatherType = 'clear'; // 'clear' | 'rain' | 'snow'
+    this.weatherIntensity = 0; // 0..1
+    this.tropicalRainAnnounced = false;
+    this.raceType = 'standard'; // 'standard' | 'elimination'
+    this.activeRacers = TOTAL_AI_CARS + 1;
+    this.lastEliminatedLap = 0;
+    this.playerEliminated = false;
+    this.position = TOTAL_AI_CARS + 1;
+    this.finishOrder = [];
+  }
+
+  startRace(trackConfig, carDef, difficulty = DIFFICULTIES[1], gearboxMode = 'auto', lapsOverride = null, raceType = 'standard', carDef2 = null) {
+    this.resetState();
+    this.raceType = raceType;
+    const finalLaps = raceType === 'elimination' ? TOTAL_AI_CARS : (lapsOverride || trackConfig.laps);
+    const effectiveTrack = { ...trackConfig, laps: finalLaps };
+    this.track = buildTrack(effectiveTrack);
+    this.carDef = carDef;
+    this.difficulty = difficulty;
+    this.gearboxMode = gearboxMode;
+    this.activeRacers = raceType === 'split' ? 6 : TOTAL_AI_CARS + 1;
+    this.lastEliminatedLap = 0;
+    this.playerEliminated = false;
+    this.maxPlayerKmh = clamp(Math.round(carDef.maxKmh || DEFAULT_SPEED_LIMIT_KMH), MIN_SPEED_LIMIT_KMH, MAX_SPEED_LIMIT_KMH);
+    this.maxPlayerSpeed = kmhToSpeed(this.maxPlayerKmh);
+
+    this.player.nitroCharges = carDef.physics.nitroCharges;
+    this.player.z = 0;
+    this.player.x = raceType === 'split' ? -0.45 : 0;
+
+    if (raceType === 'split') {
+      this.carDef2 = carDef2 || carDef;
+      this.maxPlayer2Kmh = clamp(Math.round(this.carDef2.maxKmh || DEFAULT_SPEED_LIMIT_KMH), MIN_SPEED_LIMIT_KMH, MAX_SPEED_LIMIT_KMH);
+      this.maxPlayer2Speed = kmhToSpeed(this.maxPlayer2Kmh);
+      this.player2 = {
+        ...this.player,
+        telemetry: { ...this.player.telemetry },
+        x: 0.45,
+        z: 0,
+        nitroCharges: this.carDef2.physics.nitroCharges,
+      };
+      this.position = 5;
+      this.position2 = 6;
+    }
+
+    this.phase = 'countdown';
+    this.countdownTimer = 3.2;
+    this.lastBeep = 4;
+
+    // Initialize track weather
+    if (trackConfig.weather === 'rain') {
+      this.weatherType = 'rain';
+      this.weatherIntensity = 0.85;
+    } else if (trackConfig.weather === 'snow_fog') {
+      this.weatherType = 'snow';
+      this.weatherIntensity = 0.85;
+    } else if (trackConfig.weather === 'petals') {
+      this.weatherType = 'petals';
+      this.weatherIntensity = 0.85;
+    } else if (trackConfig.weather === 'embers') {
+      this.weatherType = 'embers';
+      this.weatherIntensity = 0.85;
+    } else {
+      this.weatherType = 'clear';
+      this.weatherIntensity = 0;
+    }
+
+    // Spawn AI rivals (paced fairly against player's car class & upgrades so races stay competitive!)
+    const lanes = [-0.55, 0, 0.55];
+    const limitScale = this.maxPlayerSpeed / kmhToSpeed(DEFAULT_SPEED_LIMIT_KMH);
+    // Gentle class scaling when player installs Garage upgrades (still keeps player upgrades clearly advantageous)
+    const accelRatio = clamp((carDef.physics.accel || 4600) / 4800, 0.94, 1.18);
+    const upgradeScale = 1 + (accelRatio - 1) * 0.32;
+    const aiCount = raceType === 'drift' ? 0 : raceType === 'split' || raceType === 'lan' ? 4 : TOTAL_AI_CARS;
+    for (let i = 0; i < aiCount; i++) {
+      const driver = AI_DRIVERS[i];
+      const gridRank = TOTAL_AI_CARS - i;
+      const startZ = (gridRank * 2.6 + 2.6) * SEGMENT_LENGTH;
+      const baseAiSpeed = (10350 + driver.skill * 2150) * difficulty.aiSpeedMult * limitScale * upgradeScale;
+      this.aiCars.push({
+        id: i,
+        name: driver.name,
+        skill: driver.skill,
+        aggression: driver.aggression,
+        cornering: driver.cornering,
+        errorRate: driver.errorRate,
+        offset: lanes[i % 3],
+        targetOffset: lanes[i % 3],
+        z: startZ,
+        speed: 0,
+        maxSpeed: Math.min(this.maxPlayerSpeed * 0.985, baseAiSpeed),
+        lap: 1,
+        totalDistance: startZ,
+        finished: false,
+        eliminated: false,
+        finishTime: 0,
+        // Dynamic AI state for immersive driving & visuals
+        steer: 0,
+        visualSteer: 0,
+        bumpVelX: 0,
+        braking: false,
+        drifting: false,
+        offRoad: false,
+        slipstream: 0,
+        nitroCharges: driver.nitroCharges,
+        nitroTimer: 0,
+        nitroCooldown: 4 + Math.random() * 5,
+        driftTime: 0,
+        driftBoostTimer: 0,
+        overtakeLane: null,
+        overtakeTimer: 0,
+        pressure: 0, // 0..1 builds when player relentlessly tails this rival
+        launchDelay: 0.05 + (i * 0.035) + Math.random() * 0.08,
+        errorTimer: 0,
+        errorDir: 0,
+        errorCooldown: 3 + Math.random() * 4,
+        oilSlipTimer: 0,
+        oilSlipDir: 0,
+        // Scheduled Pit-Stop (scales naturally with chosen lap count; skipped on 1-lap sprint)
+        pitLap: effectiveTrack.laps <= 1 ? 99 : Math.max(2, Math.min(effectiveTrack.laps, Math.ceil(effectiveTrack.laps * 0.6) + (i % 2))),
+        hasPitted: false,
+        pitting: false,
+        leavingPit: false,
+        pitTimer: 0,
+      });
+    }
+
+    this.assignCarsToSegments();
+  }
+
+  findSegment(z) {
+    const segs = this.track.segments;
+    const idx = Math.floor(z / SEGMENT_LENGTH) % segs.length;
+    return segs[(idx + segs.length) % segs.length];
+  }
+
+  spawnOilSlick(segIdx, offset, isDynamic = true) {
+    if (!this.track || this.track.config.exclusiveDrift) return false;
+    if (isDynamic && this.dynamicOilCount >= 6) return false;
+    const segs = this.track.segments;
+    const len = segs.length;
+    const clampedOff = clamp(offset, -0.72, 0.72);
+    const width = 0.28 + Math.random() * 0.08;
+    const span = 3;
+
+    // Ensure target segments are clean asphalt (not start line, pit lane, or overlapping existing oil)
+    for (let k = 0; k < span; k++) {
+      const s = segs[((segIdx + k) % len + len) % len];
+      if (!s || s.isStartLine || s.pitPhase || s.oilSlick) return false;
+    }
+
+    for (let k = 0; k < span; k++) {
+      const s = segs[((segIdx + k) % len + len) % len];
+      s.oilSlick = {
+        offset: clampedOff,
+        width,
+        isDynamic,
+        part: k === 0 ? 'start' : k === span - 1 ? 'end' : 'mid',
+      };
+    }
+    if (isDynamic) this.dynamicOilCount++;
+    return true;
+  }
+
+  triggerBanner(text, color = '#ffcc00', duration = 1.4) {
+    this.player.bannerText = text;
+    this.player.bannerColor = color;
+    this.player.bannerTimer = duration;
+    this.player.bannerDuration = Math.max(0.2, duration);
+  }
+
+  setLanRoster(players, myId) {
+    this.remotePlayers.clear();
+    const gridOffsets = [-0.55, 0.55, -0.22, 0.22];
+    for (const pl of players) {
+      const slotOffset = gridOffsets[pl.slot % gridOffsets.length];
+      if (pl.id === myId) {
+        this.player.x = slotOffset;
+      } else {
+        this.remotePlayers.set(pl.id, {
+          id: pl.id,
+          name: pl.name || `P${pl.slot + 1}`,
+          carId: pl.carId || 'blaze',
+          isRemote: true,
+          z: 0,
+          targetZ: 0,
+          x: slotOffset,
+          targetX: slotOffset,
+          offset: slotOffset,
+          speed: 0,
+          visualSteer: 0,
+          braking: false,
+          nitroTimer: 0,
+          drifting: false,
+          offRoad: false,
+          lap: 1,
+          totalDistance: 0,
+          finished: false,
+          finishTime: 0,
+        });
+      }
+    }
+    this.activeRacers = this.aiCars.length + 1 + this.remotePlayers.size;
+    this.assignCarsToSegments();
+  }
+
+  applyRemoteState(msg) {
+    const rp = this.remotePlayers.get(msg.id);
+    if (!rp) return;
+    rp.targetZ = Number(msg.z) || 0;
+    rp.targetX = Number(msg.x) || 0;
+    rp.speed = Number(msg.speed) || 0;
+    rp.visualSteer = Number(msg.visualSteer) || 0;
+    rp.braking = !!msg.braking;
+    rp.nitroTimer = msg.nitro ? 0.5 : 0;
+    rp.drifting = !!msg.drifting;
+    rp.lap = Number(msg.lap) || 1;
+    rp.totalDistance = Number(msg.totalDistance) || 0;
+    rp.finished = !!msg.finished;
+    rp.finishTime = Number(msg.finishTime) || 0;
+  }
+
+  removeRemotePlayer(id) {
+    if (this.remotePlayers.delete(id)) {
+      this.activeRacers = this.aiCars.length + 1 + this.remotePlayers.size;
+    }
+  }
+
+  assignCarsToSegments() {
+    // O(k) clear: only clear segments that actually held cars on the previous frame (instead of scanning ~900 segments!)
+    for (let i = 0; i < this._dirtyCarSegments.length; i++) {
+      this._dirtyCarSegments[i].cars.length = 0;
+    }
+    this._dirtyCarSegments.length = 0;
+
+    for (let i = 0; i < this.aiCars.length; i++) {
+      const car = this.aiCars[i];
+      if (car.eliminated) continue;
+      const seg = this.findSegment(car.z);
+      if (seg.cars.length === 0) {
+        this._dirtyCarSegments.push(seg);
+      }
+      seg.cars.push(car);
+    }
+
+    for (const rp of this.remotePlayers.values()) {
+      const seg = this.findSegment(rp.z);
+      if (seg.cars.length === 0) {
+        this._dirtyCarSegments.push(seg);
+      }
+      seg.cars.push(rp);
+    }
+  }
+
+  update(dt, input, input2 = null) {
+    if (!this.track || this.phase === 'idle') return;
+
+    const p = this.player;
+    const phys = this.carDef.physics;
+
+    if (p.bannerTimer > 0) p.bannerTimer = Math.max(0, p.bannerTimer - dt);
+    if (p.hitCooldown > 0) p.hitCooldown = Math.max(0, p.hitCooldown - dt);
+    if (this.shakeTimer > 0) this.shakeTimer = Math.max(0, this.shakeTimer - dt);
+    if (this.hitFlash > 0) this.hitFlash = Math.max(0, this.hitFlash - dt);
+
+    // Countdown sequence
+    if (this.phase === 'countdown') {
+      this.countdownTimer -= dt;
+      const sec = Math.ceil(this.countdownTimer);
+      if (sec < this.lastBeep && sec >= 1 && sec <= 3) {
+        this.lastBeep = sec;
+        this.audio.playBeep(false);
+      }
+      if (this.countdownTimer <= 0) {
+        this.phase = 'racing';
+        this.audio.playBeep(true);
+        this.triggerBanner('VAI!!', '#32ff7e', 1.1);
+        if (this.player2) {
+          this.player2.bannerText = 'VAI!!';
+          this.player2.bannerColor = '#32ff7e';
+          this.player2.bannerTimer = 1.1;
+          this.player2.bannerDuration = 1.1;
+        }
+      }
+      // Rev engine during countdown if player holds throttle
+      const targetRev = input.up ? 6800 : IDLE_RPM;
+      p.rpm += (targetRev - p.rpm) * Math.min(1, dt * 8);
+      p.rpmNorm = clamp((p.rpm - IDLE_RPM) / (REDLINE_RPM - IDLE_RPM), 0.1, 1);
+      this.audio.updateEngine(p.rpmNorm, p.gear, false, false, true);
+      return;
+    }
+
+    const isRacing = this.phase === 'racing';
+    if (isRacing) {
+      p.lapTime += dt;
+      p.totalTime += dt;
+    }
+
+    // Current road segment directly under the visual player car (100% synced with on-screen tires, curves, hills & tunnels!)
+    const trackLen = this.track.trackLength;
+    const visualPlayerZ = (p.z + CAMERA_DEPTH * CAMERA_HEIGHT * (180 / 170)) % trackLen;
+    const playerSeg = this.findSegment(visualPlayerZ);
+    const speedRatio = p.speed / phys.maxSpeed;
+    p.inTunnel = !!playerSeg.isTunnel;
+
+    if (isRacing && this.track.config.weather === 'dynamic_rain') {
+      // Sunset Coast: tropical rain rolls in smoothly during Lap 2 and clears in Lap 3!
+      const shouldRain = p.lap === 2;
+      if (shouldRain) {
+        this.weatherType = 'rain';
+        this.weatherIntensity = Math.min(0.8, this.weatherIntensity + dt * 0.25);
+        if (!this.tropicalRainAnnounced) {
+          this.tropicalRainAnnounced = true;
+          this.triggerBanner('🌧️ CHUVA TROPICAL! PISTA MOLHADA', '#38bdf8', 2.0);
+        }
+      } else {
+        this.weatherIntensity = Math.max(0, this.weatherIntensity - dt * 0.2);
+        if (this.weatherIntensity <= 0.01) this.weatherType = 'clear';
+      }
+    }
+
+    // --- NITRO ACTIVATION (disabled if out of fuel, tire blown, or pitting) ---
+    if (isRacing && input.nitro && p.nitroCharges > 0 && p.nitroTimer <= 0 && p.speed > 1500 && p.fuel > 0 && !p.tireBlown && !p.pitting) {
+      p.nitroCharges--;
+      p.nitroTimer = phys.nitroDuration;
+      this.audio.playBoost(1.1);
+      this.triggerBanner('NITRO TURBO!', '#00e5ff', 1.2);
+    }
+    if (p.nitroTimer > 0) p.nitroTimer = Math.max(0, p.nitroTimer - dt);
+    if (p.driftBoostTimer > 0) p.driftBoostTimer = Math.max(0, p.driftBoostTimer - dt);
+    if (p.shiftCutTimer > 0) p.shiftCutTimer = Math.max(0, p.shiftCutTimer - dt);
+    if (p.shiftBoostTimer > 0) p.shiftBoostTimer = Math.max(0, p.shiftBoostTimer - dt);
+    if (p.backfireTimer > 0) p.backfireTimer = Math.max(0, p.backfireTimer - dt);
+    if (p.slingshotTimer > 0) p.slingshotTimer = Math.max(0, p.slingshotTimer - dt);
+    if (p.nearMissCooldown > 0) p.nearMissCooldown = Math.max(0, p.nearMissCooldown - dt);
+    if (p.posPopTimer > 0) p.posPopTimer = Math.max(0, p.posPopTimer - dt);
+    if (p.pitCooldown > 0) p.pitCooldown = Math.max(0, p.pitCooldown - dt);
+
+    // --- FUEL, TIRE WEAR & PIT-STOP (CLASSIC TOP GEAR) ---
+    const pitSeg = playerSeg;
+    if (isRacing) {
+      if (p.pitting) {
+        // Locked completely stationary inside the demarcated Pit Box until released!
+        p.x = 1.72;
+        p.speed = 0;
+        p.latVel = 0;
+        p.bumpVelX = 0;
+        p.drifting = false;
+        p.nitroTimer = 0;
+        p.steer = 0;
+        p.steerInput = 0;
+
+        p.pitProgress = Math.min(1, p.pitProgress + dt / 1.95);
+        // Hydraulic jack lifts car up smoothly during 0.16..0.82, then drops cleanly before GO!
+        const targetLift = p.pitProgress > 0.16 && p.pitProgress < 0.84 ? 1 : 0;
+        p.pitJackLift += (targetLift - p.pitJackLift) * Math.min(1, dt * 14);
+
+        // Pneumatic wheel-gun sound bursts & sparks during tire swap phase!
+        if (p.pitProgress > 0.25 && p.pitGunFired === 0) {
+          p.pitGunFired = 1;
+          this.audio.playWheelGun();
+        } else if (p.pitProgress > 0.55 && p.pitGunFired === 1) {
+          p.pitGunFired = 2;
+          this.audio.playWheelGun();
+        }
+        if (p.pitProgress > 0.22 && p.pitProgress < 0.78 && Math.random() < 0.65) {
+          const side = Math.random() < 0.5 ? -44 : 44;
+          this.particles.push({
+            x: 320 + side + (Math.random() - 0.5) * 10,
+            y: 332,
+            vx: Math.sign(side) * (35 + Math.random() * 80),
+            vy: -(35 + Math.random() * 70),
+            life: 0.22 + Math.random() * 0.12,
+            maxLife: 0.34,
+            size: 2.5 + Math.random() * 2,
+            color: Math.random() < 0.5 ? '#facc15' : '#38bdf8',
+          });
+        }
+
+        p.fuel = Math.min(100, p.fuel + (100 / 1.9) * dt);
+        p.tires = Math.min(100, p.tires + (100 / 1.9) * dt);
+        p.health = Math.min(100, p.health + (100 / 1.9) * dt);
+        p.refuelTickTimer -= dt;
+        if (p.refuelTickTimer <= 0) {
+          p.refuelTickTimer = 0.16;
+          this.audio.playRefuelTick(Math.min(p.fuel, p.tires, p.health) / 100);
+        }
+        if (p.pitProgress >= 1 && p.fuel >= 100 && p.tires >= 100 && p.health >= 100) {
+          p.fuel = 100;
+          p.tires = 100;
+          p.health = 100;
+          p.tireBlown = false;
+          p.lowTireWarned = false;
+          p.criticalDamage = false;
+          p.lowHealthWarned = false;
+          p.pitting = false;
+          p.pitProgress = 0;
+          p.pitJackLift = 0;
+          p.pitGunFired = 0;
+          p.pitCooldown = 5.0;
+          p.lowFuelWarned = false;
+          p.gear = 1;
+          this.audio.playBeep(true);
+          p.telemetry.pitStops++;
+          this.triggerBanner('CARRO 100% PRONTO! VAI!!', '#32ff7e', 1.4);
+        }
+      } else {
+        p.pitJackLift *= Math.pow(0.01, dt);
+        // Trigger instantaneous Pit-Stop upon reaching the demarcated Pit Box (isPitBox) inside the Pit Lane!
+        if (pitSeg.isPitBox && p.x >= 1.28 && (p.fuel < 92 || p.tires < 92 || p.health < 92) && p.pitCooldown <= 0) {
+          p.pitting = true;
+          p.speed = 0;
+          p.x = 1.72;
+          p.pitProgress = 0;
+          p.pitGunFired = 0;
+          p.refuelTickTimer = 0;
+          this.triggerBanner('PIT-STOP: EQUIPE EM AÇÃO!', '#32ff7e', 1.9);
+        } else {
+          // Burn fuel & tires (disabled in Drift Challenge so player focuses 100% on chaining drifts!)
+          if (this.raceType !== 'drift') {
+            const burnBase = phys.fuelBurn || 1.0;
+            const throttleFactor = input.up ? 0.65 + p.rpmNorm * 0.55 : 0.18;
+            const nitroFactor = p.nitroTimer > 0 ? 1.8 : 1.0;
+            p.fuel = Math.max(0, p.fuel - 1.52 * burnBase * throttleFactor * nitroFactor * dt);
+
+            // Tire wear: light on straights, faster in curves, heavy during Drift or Off-Road
+            if (p.speed > 600 && !p.tireBlown) {
+              const durability = phys.tireDurability || 1.0;
+              let wearRate = 0.42;
+              if (Math.abs(playerSeg.curve) > 1.5 && speedRatio > 0.6) wearRate += 0.75;
+              if (p.drifting) wearRate += 2.35;
+              if (p.offRoad) wearRate += 3.1;
+              p.tires = Math.max(0, p.tires - (wearRate / durability) * dt);
+
+              if (p.tires <= 30 && p.tires > 0 && !p.lowTireWarned) {
+                p.lowTireWarned = true;
+                this.triggerBanner('PNEUS GASTOS! TROQUE NO PIT >>', '#ff9900', 1.8);
+              } else if (p.tires <= 0 && !p.tireBlown) {
+                p.tireBlown = true;
+                p.drifting = false;
+                p.nitroTimer = 0;
+                this.shakeTimer = 0.4;
+                this.shakeIntensity = 7;
+                this.hitFlash = 0.25;
+                this.audio.playTireBlowout();
+                this.triggerBanner('💥 PNEU ESTOUROU! VÁ AO PIT >>', '#ff3b6b', 2.2);
+              }
+            }
+          }
+
+          if (p.fuel <= 22 && p.fuel > 0) {
+            if (!p.lowFuelWarned) {
+              p.lowFuelWarned = true;
+              this.triggerBanner('COMBUSTÍVEL BAIXO! ENTRE NO PIT >>', '#ff9900', 1.8);
+            }
+            p.lowFuelBeepTimer -= dt;
+            if (p.lowFuelBeepTimer <= 0) {
+              p.lowFuelBeepTimer = 1.1;
+              this.audio.playFuelBeep();
+            }
+          } else if (p.fuel <= 0) {
+            p.nitroTimer = 0;
+            p.lowFuelBeepTimer -= dt;
+            if (p.lowFuelBeepTimer <= 0) {
+              p.lowFuelBeepTimer = 0.75;
+              this.audio.playFuelBeep();
+              this.triggerBanner('SEM COMBUSTÍVEL! MODO RESERVA', '#ff3b6b', 1.1);
+            }
+          }
+        }
+      }
+    }
+
+    // --- GEARBOX (6-SPEED AUTO / MANUAL) ---
+    const shiftCutMult = phys.shiftCutMult || 1;
+    const perfectFloor = phys.perfectRpmFloor || 7500;
+    const shiftBoostDur = phys.shiftBoostDur || 0.38;
+    if (isRacing) {
+      if (this.gearboxMode === 'manual') {
+        if (input.shiftUp && p.gear < MAX_GEARS) {
+          const isPerfect = p.rpm >= perfectFloor && p.rpm <= 8850;
+          p.gear++;
+          p.shiftCutTimer = 0.06 * shiftCutMult;
+          p.backfireTimer = (isPerfect ? 0.24 : 0.14) * (phys.hasExhaust ? 1.45 : 1);
+          if (isPerfect) {
+            p.shiftBoostTimer = shiftBoostDur;
+            p.telemetry.perfectShifts++;
+            this.triggerBanner('TROCA PERFEITA!', '#32ff7e', 0.7);
+          }
+          this.audio.playGearShift(isPerfect);
+        } else if (input.shiftDown && p.gear > 1) {
+          p.gear--;
+          p.shiftCutTimer = 0.05 * shiftCutMult;
+          p.backfireTimer = 0.14;
+          this.audio.playGearShift(false);
+        }
+      } else {
+        // Automatic transmission: shifts up cleanly near redline, downshifts when slowing
+        if (p.gear < MAX_GEARS && p.rpm >= 8350 && input.up && p.shiftCutTimer <= 0) {
+          p.gear++;
+          p.shiftCutTimer = 0.07 * shiftCutMult;
+          p.backfireTimer = 0.16;
+          this.audio.playGearShift(false);
+        } else if (p.gear > 1 && p.rpm <= 3400 && p.shiftCutTimer <= 0) {
+          p.gear--;
+          p.shiftCutTimer = 0.05 * shiftCutMult;
+          this.audio.playGearShift(false);
+        }
+      }
+    }
+
+    // Compute current gear's speed cap and real engine RPM
+    const gearMaxSpeed = this.maxPlayerSpeed * GEAR_RATIOS[p.gear - 1];
+    const prevGearTop = p.gear === 1 ? 0 : this.maxPlayerSpeed * GEAR_RATIOS[p.gear - 2] * 0.62;
+    const gearSpan = Math.max(1, gearMaxSpeed - prevGearTop);
+    const speedInGear = clamp((p.speed - prevGearTop) / gearSpan, 0, 1.06);
+    const targetRpm = IDLE_RPM + speedInGear * (REDLINE_RPM - IDLE_RPM);
+    p.rpm += (targetRpm - p.rpm) * Math.min(1, dt * 14);
+    p.rpm = clamp(p.rpm, IDLE_RPM, REDLINE_RPM);
+    p.rpmNorm = clamp((p.rpm - IDLE_RPM) / (REDLINE_RPM - IDLE_RPM), 0.08, 1);
+    p.revLimiterHit = this.gearboxMode === 'manual' && p.gear < MAX_GEARS && p.speed >= gearMaxSpeed * 0.995;
+
+    // --- SLIPSTREAM (VÁCUO) & SLINGSHOT OVERTAKE TECHNIQUE (aligned with visual playerCarZ!) ---
+    let inDraft = false;
+    let draftCar = null;
+
+    if (isRacing && speedRatio > 0.48 && !p.pitting) {
+      for (const ai of this.aiCars) {
+        if (ai.pitting) continue;
+        let dz = ai.z - visualPlayerZ;
+        if (dz < -trackLen / 2) dz += trackLen;
+        if (dz > trackLen / 2) dz -= trackLen;
+        if (dz > 140 && dz < 1650 && Math.abs(ai.offset - p.x) < 0.36) {
+          inDraft = true;
+          draftCar = ai;
+          break;
+        }
+      }
+    }
+
+    if (inDraft && draftCar) {
+      p.draftTargetId = draftCar.id;
+      p.slipstream = Math.min(1, p.slipstream + dt * 1.25);
+      if (!p.slipstreamActive && p.slipstream > 0.45) {
+        p.slipstreamActive = true;
+        this.triggerBanner('VÁCUO! SAIA P/ ESTILINGUE', '#38bdf8', 0.95);
+      }
+    } else {
+      // Pull-out Slingshot: leaving a strong draft (>= 0.58) launches a 1.35s carryover Slingshot Boost!
+      if (p.slipstream >= 0.58 && p.slingshotTimer <= 0 && isRacing && !p.offRoad && !p.pitting && input.up) {
+        p.slingshotTimer = 1.35;
+        this.audio.playBoost(1.22);
+        this.triggerBanner('⚡ ESTILINGUE!!', '#00e5ff', 1.0);
+      }
+      p.slipstream = Math.max(0, p.slipstream - dt * 1.45);
+      if (p.slipstream < 0.15) {
+        p.slipstreamActive = false;
+        p.draftTargetId = -1;
+      }
+    }
+
+    // --- DYNAMIC OIL SLICK DETECTION & LOOKAHEAD WARNING ---
+    const oilSeg = this.findSegment(visualPlayerZ);
+    const segs = this.track.segments;
+    const segCount = segs.length;
+    p.oilWarningAhead = false;
+    p.oilWarningSide = 0;
+
+    if (isRacing && !p.pitting && !this.track.config.exclusiveDrift) {
+      // Check if player's tires are currently over an oil slick
+      if (oilSeg.oilSlick && Math.abs(p.x - oilSeg.oilSlick.offset) < oilSeg.oilSlick.width * 0.96) {
+        if (p.oilSlipTimer <= 0.14) {
+          const curveBias = Math.abs(oilSeg.curve) > 1.2 ? -Math.sign(oilSeg.curve) : 0;
+          const steerBias = Math.abs(p.steer) > 0.2 ? Math.sign(p.steer) : 0;
+          p.oilSlipDir = steerBias || curveBias || Math.sign(p.x - oilSeg.oilSlick.offset) || (Math.random() < 0.5 ? -1 : 1);
+          p.latVel += p.oilSlipDir * (0.68 + speedRatio * 0.55);
+          if (p.bannerTimer <= 0.15) {
+            this.triggerBanner('🛢️ ÓLEO NA PISTA!', '#c084fc', 0.8);
+          }
+          this.shakeTimer = Math.max(this.shakeTimer, 0.14);
+          this.shakeIntensity = Math.max(this.shakeIntensity, 2.2);
+        }
+        p.oilSlipTimer = 0.68;
+      }
+
+      // Lookahead scan (+5..+20 segments) for oil slicks in player's current lane
+      for (let look = 5; look <= 20; look++) {
+        const aheadSeg = segs[(oilSeg.index + look) % segCount];
+        if (aheadSeg.oilSlick && Math.abs(aheadSeg.oilSlick.offset - p.x) < aheadSeg.oilSlick.width + 0.34) {
+          p.oilWarningAhead = true;
+          p.oilWarningSide = Math.sign(aheadSeg.oilSlick.offset - p.x);
+          break;
+        }
+      }
+
+      // Damaged player car (< 40% integrity) occasionally leaks oil behind it!
+      if (p.health < 40 && p.speed > 2500) {
+        p.oilLeakCooldown -= dt;
+        if (p.oilLeakCooldown <= 0) {
+          this.spawnOilSlick(oilSeg.index - 4, p.x, true);
+          p.oilLeakCooldown = 14.0 + Math.random() * 6.0;
+        }
+      }
+    }
+    if (p.oilSlipTimer > 0) {
+      p.oilSlipTimer = Math.max(0, p.oilSlipTimer - dt);
+    }
+
+    // Near-Miss / Clean High-Speed Pass detection (passing closely alongside a rival without colliding!)
+    if (isRacing && p.nearMissCooldown <= 0 && p.hitCooldown <= 0 && p.speed > kmhToSpeed(170) && !p.pitting) {
+      for (const ai of this.aiCars) {
+        if (ai.pitting) continue;
+        let dz = ai.z - visualPlayerZ;
+        if (dz < -trackLen / 2) dz += trackLen;
+        if (dz > trackLen / 2) dz -= trackLen;
+        const latDist = Math.abs(ai.offset - p.x);
+        // Just passed the rival's nose cleanly at close range!
+        if (dz < -40 && dz > -150 && latDist >= 0.38 && latDist <= 0.78 && p.speed > ai.speed + 550) {
+          p.nearMissCooldown = 1.6;
+          p.slingshotTimer = Math.max(p.slingshotTimer, 0.55);
+          this.audio.playRefuelTick(0.9);
+          this.triggerBanner('🔥 PASSAGEM RASA!', '#32ff7e', 0.85);
+          break;
+        }
+      }
+    }
+
+    // --- EFFECTIVE TOP SPEED & REALISTIC ACCELERATION (RPM curve + Gear Torque + Aero Drag + Slope) ---
+    let currentMaxSpeed = phys.maxSpeed;
+
+    // Smooth continuous bell-shaped RPM torque curve (peaks around 6200-7600 RPM)
+    const rpmPeakDist = (p.rpm - 6800) / 3600;
+    let torqueMult = clamp(1.12 - rpmPeakDist * rpmPeakDist * 0.42, 0.62, 1.12);
+    // Low-gear launch advantage vs high-gear overdrive ratio
+    const gearMult = GEAR_TORQUE_MULTS[p.gear - 1] || 0.7;
+    if (p.shiftCutTimer > 0) torqueMult *= 0.28;
+    if (p.shiftBoostTimer > 0) torqueMult *= phys.shiftBoostMult || 1.25;
+
+    let currentAccel = phys.accel * torqueMult * gearMult;
+
+    if (p.nitroTimer > 0) {
+      currentMaxSpeed = this.maxPlayerSpeed;
+      currentAccel = phys.accel * (phys.nitroAccelMult || 2.1) * Math.max(0.85, torqueMult) * Math.max(0.85, gearMult);
+    } else if (p.driftBoostTimer > 0) {
+      currentMaxSpeed = Math.min(this.maxPlayerSpeed, phys.maxSpeed * (p.driftBoostPower || phys.driftBoost));
+      currentAccel = phys.accel * (1.45 + (p.driftBoostPower - 1.15) * 1.2) * Math.max(0.85, torqueMult) * Math.max(0.85, gearMult);
+    }
+
+    if (p.slipstream > 0.2 || p.slingshotTimer > 0) {
+      const draftPower = Math.max(p.slipstream, p.slingshotTimer > 0 ? 0.95 : 0);
+      currentMaxSpeed *= 1 + draftPower * 0.14;
+      currentAccel *= 1 + draftPower * 0.32;
+    }
+
+    // In Manual mode, current gear caps speed at its redline until player shifts up
+    if (this.gearboxMode === 'manual' && p.gear < MAX_GEARS) {
+      currentMaxSpeed = Math.min(currentMaxSpeed, gearMaxSpeed);
+    }
+
+    // Hard cap player speed at the chosen car's speed limit (247 - 354 km/h)
+    currentMaxSpeed = Math.min(currentMaxSpeed, this.maxPlayerSpeed);
+
+    // Out of fuel -> Limp Mode (~85 km/h); Blown tires -> ~115 km/h; Critical damage -> ~125 km/h
+    if (p.fuel <= 0) {
+      currentMaxSpeed = Math.min(currentMaxSpeed, kmhToSpeed(85));
+      currentAccel *= 0.55;
+    } else if (p.tireBlown) {
+      currentMaxSpeed = Math.min(currentMaxSpeed, kmhToSpeed(115));
+      currentAccel *= 0.65;
+    } else if (p.criticalDamage) {
+      currentMaxSpeed = Math.min(currentMaxSpeed, kmhToSpeed(125));
+      currentAccel *= 0.62;
+    } else if (p.health < 40) {
+      currentAccel *= 0.88;
+    }
+
+    // Oil slick traction loss: wheelspin reduces forward drive briefly
+    if (p.oilSlipTimer > 0) {
+      currentAccel *= 0.58;
+      p.rpm = clamp(p.rpm + 650 * dt * 6, IDLE_RPM, REDLINE_RPM);
+      p.rpmNorm = clamp((p.rpm - IDLE_RPM) / (REDLINE_RPM - IDLE_RPM), 0.08, 1);
+    }
+
+    // Surface detection: Asphalt (<= 0.94), Rumble Curb (0.94..1.14), Off-Road (> 1.14)
+    const inPitRoad =
+      (pitSeg.pitPhase === 'lane' && p.x >= 1.24 && p.x <= 2.18) ||
+      ((pitSeg.pitPhase === 'entry' || pitSeg.pitPhase === 'exit') && p.x >= 0.94 && p.x <= 1.0 + 1.18 * (pitSeg.pitBlend || 1));
+    const absX = Math.abs(p.x);
+    p.onCurb = !inPitRoad && absX > 0.94 && absX <= 1.14;
+    p.offRoad = !inPitRoad && absX > 1.14;
+
+    // Progressive off-road drag (dipping 2 wheels is recoverable; deep off-road slows strongly)
+    const offRoadDepth = p.offRoad ? clamp((absX - 1.14) / 0.35, 0.25, 1.0) : 0;
+    if (p.offRoad) {
+      const capMult = 1 - offRoadDepth * (1 - this.difficulty.offRoadCap);
+      currentMaxSpeed = Math.min(currentMaxSpeed, phys.maxSpeed * capMult);
+    }
+
+    // Aerodynamic drag (grows with v^2, cut by Slipstream & Slingshot!) & hill slope gravity
+    const speedFrac = clamp(p.speed / Math.max(1, this.maxPlayerSpeed), 0, 1.1);
+    const activeDraft = Math.max(p.slipstream, p.slingshotTimer > 0 ? 0.9 : 0);
+    const aeroDrag = phys.accel * 0.42 * speedFrac * speedFrac * (1 - activeDraft * 0.48);
+    const slope = clamp((playerSeg.p2.world.y - playerSeg.p1.world.y) / SEGMENT_LENGTH, -0.35, 0.35);
+    const slopeAccel = -slope * 1350;
+
+    // Subtle tire scrub when cornering very hard at high speed (realistic understeer resistance)
+    const cornerScrub = !p.drifting && Math.abs(p.steer) > 0.65 && Math.abs(playerSeg.curve) > 2.2
+      ? phys.accel * 0.10 * speedFrac
+      : 0;
+
+    // --- LONGITUDINAL PHYSICS ---
+    p.braking = isRacing && ((input.down && p.speed > 500) || p.pitting);
+    if (isRacing && !p.pitting) {
+      if (input.up) {
+        const netAccel = Math.max(phys.accel * 0.14, currentAccel - aeroDrag - cornerScrub) + slopeAccel;
+        p.speed += netAccel * dt;
+      } else if (input.down) {
+        const brakeWear = p.tireBlown ? 0.6 : p.tires < 30 ? 0.8 : 1.0;
+        const isSlipperyWeather = this.weatherType === 'rain' || this.weatherType === 'snow';
+        const wetBrake = p.inTunnel || !isSlipperyWeather ? 1.0 : 1 - this.weatherIntensity * 0.14;
+        // Progressive braking: strong initial bite at high speed, smooth controllable modulation at low speed
+        const progressiveBrake = 0.78 + speedFrac * 0.34;
+        p.speed -= (phys.braking * progressiveBrake * brakeWear * wetBrake + aeroDrag * 0.85) * dt;
+      } else {
+        // Smooth natural engine braking + aerodynamic coasting
+        p.speed -= (phys.accel * 0.16 + aeroDrag * 1.15 + cornerScrub - slopeAccel) * dt;
+      }
+    } else if (!isRacing) {
+      // Auto coast after finish
+      p.speed = Math.max(p.speed - phys.accel * 0.6 * dt, 3500);
+    }
+
+    if (p.offRoad && p.speed > currentMaxSpeed) {
+      p.speed -= phys.accel * (0.9 + offRoadDepth * 0.8) * dt;
+    } else if (p.speed > currentMaxSpeed) {
+      // Smooth decay back down after nitro/drift boost ends
+      p.speed -= phys.accel * 0.85 * dt;
+    }
+    p.speed = clamp(p.speed, 0, this.maxPlayerSpeed);
+
+    // Smooth longitudinal suspension pitch (squat under accel/nitro, lift under braking)
+    const targetPitch = p.braking ? -1.0 : p.nitroTimer > 0 ? 1.2 : input.up && isRacing ? 0.55 : 0;
+    p.accelPitch += (targetPitch - p.accelPitch) * Math.min(1, dt * 9);
+
+    // --- PROGRESSIVE SPEED-SENSITIVE STEERING & 3-TIER DRIFT SYSTEM ---
+    const rawSteer = p.pitting ? 0 : (input.right ? 1 : 0) - (input.left ? 1 : 0);
+
+    // Smooth analog-like steering ramp: light taps = micro-corrections; hold = full authority; crisp re-center
+    if (rawSteer !== 0) {
+      const rampRate = Math.sign(rawSteer) !== Math.sign(p.steerInput) && p.steerInput !== 0 ? 15.0 : 7.5;
+      p.steerInput += (rawSteer - p.steerInput) * Math.min(1, dt * rampRate);
+    } else {
+      p.steerInput += (0 - p.steerInput) * Math.min(1, dt * 14.0);
+      if (Math.abs(p.steerInput) < 0.01) p.steerInput = 0;
+    }
+
+    // Nonlinear curve for fine high-speed precision + trail-braking front bite + speed stability
+    const curvedSteer = Math.sign(p.steerInput) * Math.pow(Math.abs(p.steerInput), 1.3);
+    const trailBrakeBonus = p.braking && speedRatio > 0.35 ? 1.14 : 1.0;
+    const highSpeedDamp = 1.04 - clamp(speedRatio, 0, 1.1) * 0.20;
+    const steerFactor = phys.handling * trailBrakeBonus * highSpeedDamp * Math.min(1, speedRatio * 1.4);
+
+    if (isRacing && input.drift && speedRatio > 0.38 && !p.offRoad && !p.pitting && !p.tireBlown) {
+      if (!p.drifting && rawSteer !== 0) {
+        p.drifting = true;
+        p.driftDir = rawSteer;
+        p.driftCharge = 0;
+        p.driftTier = 0;
+      }
+    } else {
+      if (p.drifting) {
+        // Release drift -> award 3-tier Mini / Super / Ultra Apex Drift Boost!
+        if (p.driftTier >= 1) {
+          const boostDurations = [0, 0.78, 1.3, 1.9];
+          const boostMults = [1, phys.driftBoost * 0.96, phys.driftBoost * 1.06, phys.driftBoost * 1.16];
+          const labels = ['', 'MINI DRIFT BOOST!', 'SUPER DRIFT BOOST!', 'ULTRA APEX DRIFT!!'];
+          const colors = ['', '#38bdf8', '#facc15', '#e879f9'];
+          const pitches = [1, 0.95, 1.18, 1.42];
+
+          p.driftBoostTimer = boostDurations[p.driftTier];
+          p.driftBoostPower = boostMults[p.driftTier];
+          this.audio.playBoost(pitches[p.driftTier]);
+          if (this.raceType !== 'drift') {
+            this.triggerBanner(labels[p.driftTier], colors[p.driftTier], 1.05);
+          }
+        }
+        // Bank Drift Challenge points cleanly on release!
+        if (this.raceType === 'drift' && p.driftPending > 25) {
+          if (p.offRoad) {
+            p.driftPending = 0;
+            p.driftCombo = 1;
+            p.driftComboTimer = 0;
+            this.triggerBanner('COMBO PERDIDO!', '#ff3b6b', 0.9);
+          } else {
+            const banked = Math.round(p.driftPending * p.driftCombo);
+            p.driftScore += banked;
+            p.driftPending = 0;
+            p.driftCombo = Math.min(5, p.driftCombo + 1);
+            p.driftComboTimer = 3.8;
+            this.triggerBanner(`+${banked} PTS! (×${p.driftCombo})`, '#e879f9', 0.95);
+          }
+        }
+        p.drifting = false;
+        p.driftDir = 0;
+        p.driftCharge = 0;
+        p.driftTier = 0;
+        p.latVel *= 0.65; // Smooth lateral exit out of drift with zero snap!
+      }
+    }
+
+    if (p.drifting) {
+      p.telemetry.driftTime += dt;
+      // Steer INTO drift = tighter apex & faster charge; Counter-steer = wider controlled arc!
+      const intoCorner = rawSteer === p.driftDir;
+      const counterSteer = rawSteer === -p.driftDir;
+      const inRealCurve = Math.abs(playerSeg.curve) > 1.0;
+
+      // Accumulate live Drift Challenge points (speed x angle x curve bonus!)
+      if (this.raceType === 'drift' && isRacing) {
+        const curveMult = inRealCurve ? 1.55 : 0.75;
+        const ptsPerSec = (340 + speedRatio * 560) * (0.6 + Math.abs(p.driftAngle) * 0.6) * curveMult;
+        p.driftPending += ptsPerSec * dt;
+        p.driftComboTimer = 3.8;
+      }
+
+      const chargeRate = (intoCorner ? 1.45 : counterSteer ? 0.55 : 1.0) * (inRealCurve ? 1.35 : 0.85);
+      p.driftCharge += dt * chargeRate;
+
+      // Update 3-tier charge level with crisp audio cue on tier-up
+      const nextTier = p.driftCharge >= 1.75 ? 3 : p.driftCharge >= 1.0 ? 2 : p.driftCharge >= 0.4 ? 1 : 0;
+      if (nextTier > p.driftTier) {
+        p.driftTier = nextTier;
+        this.audio.playRefuelTick(0.35 + nextTier * 0.25);
+      }
+
+      // Smooth, subtle slip angle & gentle corner carving (never yanks off-road!)
+      const targetAngle = p.driftDir * (intoCorner ? 0.72 : counterSteer ? 0.22 : 0.48);
+      p.driftAngle += (targetAngle - p.driftAngle) * Math.min(1, dt * 6.5);
+
+      const driftTurn = intoCorner
+        ? p.driftDir * 0.92
+        : counterSteer
+        ? p.driftDir * 0.08
+        : p.driftDir * 0.52;
+      const targetLatVel = driftTurn * steerFactor;
+      p.latVel += (targetLatVel - p.latVel) * Math.min(1, dt * 8.5);
+      p.x += p.latVel * dt;
+      p.steer = clamp(p.driftAngle, -1, 1);
+
+      // Very light speed scrub during drift so corner flow stays smooth
+      p.speed = Math.max(2200, p.speed - phys.accel * 0.07 * dt);
+
+      // Emit layered tire smoke + tier-colored sparks
+      if (Math.random() < 0.85) {
+        // White/gray tire smoke puff
+        this.particles.push({
+          x: 320 + (Math.random() - 0.5) * 62,
+          y: 339,
+          vx: -p.driftDir * (35 + Math.random() * 65),
+          vy: -(18 + Math.random() * 32),
+          life: 0.32 + Math.random() * 0.18,
+          maxLife: 0.50,
+          size: 5 + Math.random() * 4,
+          color: 'rgba(226, 232, 240, 0.75)',
+        });
+      }
+      if (p.driftTier >= 1 && Math.random() < 0.85) {
+        const sparkColor = p.driftTier === 3 ? '#e879f9' : p.driftTier === 2 ? '#facc15' : '#38bdf8';
+        this.particles.push({
+          x: 320 + (Math.random() - 0.5) * 58,
+          y: 336,
+          vx: -p.driftDir * (70 + Math.random() * 110),
+          vy: -(35 + Math.random() * 75),
+          life: 0.24 + Math.random() * 0.14,
+          maxLife: 0.38,
+          size: 2.5 + p.driftTier * 0.9,
+          color: sparkColor,
+        });
+      }
+    } else {
+      if (this.raceType === 'drift' && p.driftComboTimer > 0) {
+        p.driftComboTimer = Math.max(0, p.driftComboTimer - dt);
+        if (p.driftComboTimer <= 0) {
+          p.driftCombo = 1;
+        }
+      }
+      if (this.raceType === 'drift' && p.offRoad && (p.driftPending > 0 || p.driftCombo > 1)) {
+        p.driftPending = 0;
+        p.driftCombo = 1;
+        p.driftComboTimer = 0;
+        this.triggerBanner('FORA DA PISTA! COMBO ZERADO', '#ff3b6b', 0.9);
+      }
+      p.driftAngle += (0 - p.driftAngle) * Math.min(1, dt * 12);
+      // True lateral tire inertia: dry asphalt snaps crisply; counter-steering gets +35% front bite to catch slides!
+      const isSlippery = !p.inTunnel && (this.weatherType === 'rain' || this.weatherType === 'snow');
+      const baseLatGrip = p.oilSlipTimer > 0 ? 3.9 : p.offRoad ? 6.5 : p.tireBlown ? 5.5 : isSlippery ? 8.8 : 12.2;
+      const isCounterSteering = curvedSteer !== 0 && Math.sign(curvedSteer) !== Math.sign(p.latVel) && Math.abs(p.latVel) > 0.25;
+      const latGrip = isCounterSteering ? baseLatGrip * 1.35 : baseLatGrip;
+      const targetLatVel = curvedSteer * steerFactor;
+      p.latVel += (targetLatVel - p.latVel) * Math.min(1, dt * latGrip);
+      p.x += p.latVel * dt;
+      p.steer += (curvedSteer - p.steer) * Math.min(1, dt * 14);
+    }
+
+    // Oil slick controlled sideways slide + light scrub + oily tire smoke
+    if (p.oilSlipTimer > 0) {
+      const slipRatio = p.oilSlipTimer / 0.68;
+      p.x += p.oilSlipDir * (0.48 * slipRatio) * dt;
+      p.speed = Math.max(1800, p.speed - phys.accel * 0.13 * dt);
+      if (Math.random() < 0.78) {
+        this.particles.push({
+          x: 320 + (Math.random() - 0.5) * 58,
+          y: 339,
+          vx: -p.oilSlipDir * (35 + Math.random() * 55),
+          vy: -(20 + Math.random() * 32),
+          life: 0.30 + Math.random() * 0.16,
+          maxLife: 0.46,
+          size: 5 + Math.random() * 4,
+          color: Math.random() < 0.45 ? 'rgba(168, 85, 247, 0.62)' : 'rgba(148, 163, 184, 0.72)',
+        });
+      }
+    }
+
+    // Apply smooth lateral collision knockback velocity (decays with tire grip)
+    if (Math.abs(p.bumpVelX) > 0.01) {
+      p.x += p.bumpVelX * dt;
+      p.bumpVelX *= Math.pow(0.05, dt);
+    } else {
+      p.bumpVelX = 0;
+    }
+
+    // Centrifugal force pulls car to the outside of curves (inside apex curb gives +8% bite!)
+    const gripMult = phys.gripMult || 1;
+    const tireSlipMult = p.tireBlown ? 1.65 : p.tires < 30 ? 1.28 : 1.0;
+    const isSlippery = this.weatherType === 'rain' || this.weatherType === 'snow';
+    const weatherSlipMult = p.inTunnel || !isSlippery ? 1.0 : 1 + this.weatherIntensity * 0.22;
+    const insideCurbBite = p.onCurb && Math.sign(p.x) === Math.sign(playerSeg.curve) ? 0.92 : 1.0;
+    const oilCentrifugal = p.oilSlipTimer > 0 ? 1.26 : 1.0;
+    // Subtle aerodynamic downforce stabilizes high-speed sweeping corners without feeling rail-locked
+    const aeroDownforce = 1 - clamp((speedRatio - 0.65) * 0.14, 0, 0.08);
+    const centrifugal =
+      (p.drifting ? 0.20 : 0.35) * gripMult * aeroDownforce * tireSlipMult * weatherSlipMult * oilCentrifugal * insideCurbBite * this.difficulty.centrifugalMult * speedRatio * speedRatio * playerSeg.curve;
+    p.x -= centrifugal * dt;
+
+    // Physical Pit Wall barrier on the divided Pit Lane straight (prevents phasing through the concrete divider!)
+    if (pitSeg.pitPhase === 'lane' && !p.pitting) {
+      if (p.x < 1.20 && p.x > 1.04) {
+        p.x = 1.04;
+        if (p.latVel > 0) p.latVel *= -0.25;
+      } else if (p.x >= 1.20 && p.x < 1.34) {
+        p.x = 1.34;
+        if (p.latVel < 0) p.latVel *= -0.25;
+      }
+    }
+
+    const maxRightX = pitSeg.pitPhase ? 2.25 : 2.0;
+    p.x = clamp(p.x, -2.0, maxRightX);
+
+    // Smooth cornering body roll & dynamic chase camera (horizon bank + speed/boost FOV)
+    const oilSway = p.oilSlipTimer > 0 ? p.oilSlipDir * Math.sin(p.oilSlipTimer * 18) * 0.42 : 0;
+    const cornerLoad = clamp(p.steer * 0.65 + (p.driftAngle || 0) * 0.6 + playerSeg.curve * 0.08 * speedRatio + oilSway, -1.2, 1.2);
+    p.turnRoll += (cornerLoad - p.turnRoll) * Math.min(1, dt * 11);
+
+    // Subtle camera horizon tilt into curves (max ~2.4 degrees) + smooth dynamic FOV
+    const targetCamRoll = clamp(-(p.turnRoll * 0.020 + playerSeg.curve * 0.004 * speedRatio), -0.042, 0.042);
+    p.camRoll += (targetCamRoll - p.camRoll) * Math.min(1, dt * 6.5);
+
+    const speedFov = 1.03 - clamp(speedRatio, 0, 1.1) * 0.08;
+    const targetFov = p.nitroTimer > 0 ? 0.86 : p.driftBoostTimer > 0 ? 0.92 : speedFov;
+    p.camFovMult += (targetFov - p.camFovMult) * Math.min(1, dt * 5.5);
+
+    // Visual steer state (-2..2)
+    if (p.drifting) {
+      p.visualSteer = p.driftDir * 2;
+    } else if (Math.abs(p.turnRoll) < 0.16) {
+      p.visualSteer = 0;
+    } else if (Math.abs(p.turnRoll) < 0.56) {
+      p.visualSteer = Math.sign(p.turnRoll);
+    } else {
+      p.visualSteer = Math.sign(p.turnRoll) * 2;
+    }
+
+    // Engine smoke particles when car is damaged (< 40% integrity)
+    if (isRacing && p.health < 40 && Math.random() < (p.criticalDamage ? 0.75 : 0.35)) {
+      this.particles.push({
+        x: 320 + (Math.random() - 0.5) * 34,
+        y: 304,
+        vx: (Math.random() - 0.5) * 35,
+        vy: -(35 + Math.random() * 45),
+        life: 0.42 + Math.random() * 0.2,
+        maxLife: 0.62,
+        size: p.criticalDamage ? 6 + Math.random() * 4 : 4 + Math.random() * 3,
+        color: p.criticalDamage ? 'rgba(20, 24, 34, 0.85)' : 'rgba(148, 163, 184, 0.65)',
+      });
+    }
+
+    // Off-road dust particles
+    if (p.offRoad && p.speed > 1800 && Math.random() < 0.6) {
+      this.particles.push({
+        x: 320 + (Math.random() - 0.5) * 60,
+        y: 338,
+        vx: (Math.random() - 0.5) * 70,
+        vy: -(25 + Math.random() * 45),
+        life: 0.35,
+        maxLife: 0.35,
+        size: 5,
+        color: this.track.config.groundLight,
+      });
+    }
+
+    // Advance Z & count laps
+    const prevZ = p.z;
+    const dz = p.speed * dt;
+    p.z += dz;
+    p.totalDistance += dz;
+
+    if (p.z >= this.track.trackLength) {
+      p.z -= this.track.trackLength;
+      if (isRacing && prevZ > this.track.trackLength * 0.5) {
+        if (p.lapTime < p.bestLap) p.bestLap = p.lapTime;
+        if (p.lap >= this.track.config.laps) {
+          // Bank any active drift points on crossing the finish line!
+          if (this.raceType === 'drift' && p.driftPending > 0 && !p.offRoad) {
+            p.driftScore += Math.round(p.driftPending * p.driftCombo);
+            p.driftPending = 0;
+          }
+          if (this.raceType === 'split' && this.player2) {
+            if (!p.finished) {
+              p.finished = true;
+              p.finishTime = p.totalTime;
+              this.audio.playLapFanfare(true);
+              this.triggerBanner('🏁 P1 TERMINOU!', '#00e5ff', 2.0);
+              if (this.player2.finished) {
+                this.phase = 'finished';
+                this.buildFinalStandings();
+              } else if (this.splitFinishTimer < 0) {
+                this.splitFinishTimer = 4.0;
+              }
+            }
+          } else {
+            // Player finished the race!
+            this.phase = 'finished';
+            this.audio.playLapFanfare(true);
+            this.buildFinalStandings();
+          }
+        } else {
+          p.lap++;
+          p.lapTime = 0;
+          this.audio.playLapFanfare(false);
+          const isFinalLap = p.lap === this.track.config.laps;
+          this.triggerBanner(isFinalLap ? 'ÚLTIMA VOLTA!' : `VOLTA ${p.lap}/${this.track.config.laps}`, isFinalLap ? '#ff3b6b' : '#ffcc00', 1.6);
+        }
+      }
+    }
+
+    // Parallax background scrolling
+    this.skyOffset += playerSeg.curve * speedRatio * dt * 18;
+    this.hillOffset += playerSeg.curve * speedRatio * dt * 42;
+
+    // --- UPDATE REMOTE LAN PLAYERS (smooth 60fps interpolation from 30Hz network state) ---
+    if (this.remotePlayers.size > 0) {
+      const tLen = this.track.trackLength;
+      const lerpFactor = Math.min(1, dt * 16);
+      for (const rp of this.remotePlayers.values()) {
+        let dz = rp.targetZ - rp.z;
+        if (dz < -tLen / 2) dz += tLen;
+        if (dz > tLen / 2) dz -= tLen;
+        if (Math.abs(dz) > 2500) {
+          rp.z = rp.targetZ;
+        } else {
+          rp.z = (rp.z + dz * lerpFactor + tLen) % tLen;
+        }
+        rp.x += (rp.targetX - rp.x) * lerpFactor;
+        rp.offset = rp.x;
+      }
+    }
+
+    // --- UPDATE 12 AI CARS & AI-VS-AI COLLISIONS ---
+    this.updateAI(dt, isRacing);
+    this.resolveAICollisions();
+    this.assignCarsToSegments();
+
+    // --- PLAYER-VS-AI COLLISIONS (MTV separation, momentum transfer & lateral impulse) ---
+    if (isRacing) {
+      const trackLen = this.track.trackLength;
+      const playerCarOffsetZ = CAMERA_DEPTH * CAMERA_HEIGHT * (180 / 170);
+      const playerCarZ = (p.z + playerCarOffsetZ) % trackLen;
+      const HIT_W = 0.31;
+      const HIT_Z = 165;
+
+      for (const ai of this.aiCars) {
+        if (ai.eliminated || ai.pitting) continue;
+        let diffZ = ai.z - playerCarZ;
+        if (diffZ < -trackLen / 2) diffZ += trackLen;
+        if (diffZ > trackLen / 2) diffZ -= trackLen;
+
+        const dx = p.x - ai.offset;
+        const absX = Math.abs(dx);
+        const absZ = Math.abs(diffZ);
+
+        if (absZ < HIT_Z && absX < HIT_W) {
+          const overlapX = HIT_W - absX;
+          const overlapZ = HIT_Z - absZ;
+          const pushDir = dx === 0 ? (p.x <= 0 ? -1 : 1) : Math.sign(dx);
+          const isRearOrFront = overlapZ < overlapX * 420 && absZ > 55;
+
+          if (isRearOrFront) {
+            // Longitudinal (rear-end) separation so bumpers never clip through each other
+            if (diffZ > 0) {
+              // Player hit the rear of the AI car
+              p.z = (p.z - overlapZ * 0.85 + trackLen) % trackLen;
+              p.totalDistance -= overlapZ * 0.85;
+            } else {
+              // AI hit the rear of the player car
+              ai.z = (ai.z - overlapZ * 0.85 + trackLen) % trackLen;
+              ai.totalDistance -= overlapZ * 0.85;
+            }
+          } else {
+            // Lateral (door-to-door) separation
+            const sep = overlapX * 0.55;
+            p.x = clamp(p.x + pushDir * sep, -1.95, maxRightX);
+            ai.offset = clamp(ai.offset - pushDir * sep, -1.15, 2.0);
+          }
+
+          if (p.hitCooldown <= 0) {
+            let severity = 0.35;
+
+            if (isRearOrFront) {
+              if (diffZ > 0) {
+                // Player rear-ended AI: speed loss scales with closing speed + momentum transfer
+                const closing = Math.max(0, p.speed - ai.speed);
+                severity = clamp(closing / 5800, 0.22, 1.0);
+                p.speed = Math.max(1200, Math.min(p.speed * (0.82 - severity * 0.34), ai.speed * (0.88 - severity * 0.16)));
+                // Forward jolt + slight off-center destabilization on the AI car
+                ai.speed = Math.min(this.maxPlayerSpeed * 0.99, ai.speed + closing * 0.16);
+                ai.bumpVelX -= pushDir * (0.9 + severity * 1.4);
+                p.bumpVelX += pushDir * (0.7 + severity * 1.1);
+                p.steer = clamp(p.steer + pushDir * 0.45, -1, 1);
+              } else {
+                // AI rear-ended player: player gets bumped forward slightly, AI loses speed
+                const closing = Math.max(0, ai.speed - p.speed);
+                severity = clamp(closing / 5800, 0.2, 0.85);
+                ai.speed = Math.max(1500, Math.min(ai.speed * 0.68, p.speed * 0.84));
+                p.speed = Math.min(this.maxPlayerSpeed, p.speed + closing * 0.14);
+                p.bumpVelX += pushDir * (0.6 + severity * 0.9);
+                ai.bumpVelX -= pushDir * (0.9 + severity * 1.1);
+              }
+            } else {
+              // Side-to-side rubbing / slam: smooth elastic lateral bounce + speed scrub
+              const relLat = Math.abs(p.steer - ai.steer) + Math.abs(p.speed - ai.speed) / 7000;
+              severity = clamp(0.2 + relLat * 0.35, 0.2, 0.95);
+              const speedFactor = 0.90 - severity * 0.20;
+              p.speed = Math.max(1400, p.speed * speedFactor);
+              ai.speed = Math.max(1600, ai.speed * speedFactor);
+              p.bumpVelX += pushDir * (1.25 + severity * 1.35);
+              ai.bumpVelX -= pushDir * (1.25 + severity * 1.35);
+              p.steer = clamp(p.steer + pushDir * (0.25 + severity * 0.3), -1, 1);
+            }
+
+            p.hitCooldown = isRearOrFront ? 0.42 : 0.34;
+            if (severity > 0.45) {
+              p.drifting = false;
+              p.driftCharge = 0;
+              p.slipstream = 0;
+              p.slipstreamActive = false;
+              p.telemetry.collisions++;
+              // Only very heavy impacts leak a dynamic oil slick onto the asphalt
+              if (severity > 0.68) {
+                const crashSeg = this.findSegment(playerCarZ);
+                this.spawnOilSlick(crashSeg.index - 2, (p.x + ai.offset) * 0.5, true);
+              }
+            }
+
+            // Apply progressive structural damage proportional to impact severity (reduced by Carbon Chassis!)
+            const dmg = Math.round(severity * 24 * (phys.damageResist || 1));
+            p.health = Math.max(0, p.health - dmg);
+            if (p.health <= 0 && !p.criticalDamage) {
+              p.criticalDamage = true;
+              p.nitroTimer = 0;
+              this.triggerBanner('⚠️ MOTOR CRÍTICO! REPARE NO PIT >>', '#ff3b6b', 2.0);
+            } else if (p.health < 40 && !p.lowHealthWarned) {
+              p.lowHealthWarned = true;
+              this.triggerBanner('CARRO DANIFICADO! REPARE NO PIT >>', '#ff9900', 1.7);
+            } else {
+              this.triggerBanner(severity >= 0.5 ? 'COLISÃO!' : 'TOQUE!', severity >= 0.5 ? '#ff3b6b' : '#facc15', 0.65);
+            }
+
+            this.shakeTimer = 0.16 + severity * 0.18;
+            this.shakeIntensity = 2.5 + severity * 5.5;
+            this.hitFlash = 0.10 + severity * 0.18;
+            this.audio.playCollision();
+
+            const sparkCount = Math.round(6 + severity * 12);
+            for (let k = 0; k < sparkCount; k++) {
+              this.particles.push({
+                x: 320 + pushDir * -22 + (Math.random() - 0.5) * 18,
+                y: isRearOrFront ? 302 : 318,
+                vx: pushDir * (40 + Math.random() * 140) + (Math.random() - 0.5) * 90,
+                vy: -(40 + Math.random() * (90 + severity * 70)),
+                life: 0.24 + Math.random() * 0.16,
+                maxLife: 0.40,
+                size: 2.5 + Math.random() * 2.5,
+                color: k % 2 === 0 ? '#ffcc00' : '#ff4d4d',
+              });
+            }
+          }
+          break;
+        }
+      }
+    }
+
+    // --- UPDATE PARTICLES (O(1) swap-and-pop removal, capped at 36 on mobile / 80 on desktop) ---
+    const maxParticles = this.isMobile ? 36 : 80;
+    if (this.particles.length > maxParticles) {
+      this.particles.length = maxParticles;
+    }
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const pt = this.particles[i];
+      pt.x += pt.vx * dt;
+      pt.y += pt.vy * dt;
+      pt.vy += 180 * dt;
+      pt.life -= dt;
+      if (pt.life <= 0) {
+        const last = this.particles.pop();
+        if (i < this.particles.length) this.particles[i] = last;
+      }
+    }
+
+    // --- LIVE RACE POSITION, ELIMINATION CHECK & TELEMETRY ---
+    if (this.raceType === 'split' && this.player2) {
+      this.updatePlayer2(dt, input2 || { up: false, down: false, left: false, right: false, drift: false, nitro: false, shiftUp: false, shiftDown: false }, isRacing);
+      this.resolveP1P2Collision(isRacing);
+      if (isRacing && this.splitFinishTimer > 0) {
+        this.splitFinishTimer -= dt;
+        if (this.splitFinishTimer <= 0) {
+          this.phase = 'finished';
+          this.buildFinalStandings();
+        }
+      }
+    }
+
+    let rank = 1;
+    for (const ai of this.aiCars) {
+      if (ai.eliminated) continue;
+      if (ai.totalDistance > p.totalDistance) rank++;
+    }
+    for (const rp of this.remotePlayers.values()) {
+      if (rp.totalDistance > p.totalDistance) rank++;
+    }
+    if (this.raceType === 'split' && this.player2) {
+      if (this.player2.totalDistance > p.totalDistance) rank++;
+      let rank2 = 1;
+      for (const ai of this.aiCars) {
+        if (ai.eliminated) continue;
+        if (ai.totalDistance > this.player2.totalDistance) rank2++;
+      }
+      if (p.totalDistance >= this.player2.totalDistance) rank2++;
+      this.position2 = rank2;
+    }
+    if (isRacing) {
+      if (rank !== p.prevPosition) {
+        if (rank < p.prevPosition) {
+          p.telemetry.overtakes += p.prevPosition - rank;
+        }
+        p.posPopUp = rank < p.prevPosition;
+        p.posPopTimer = 0.45;
+      }
+      p.prevPosition = rank;
+      const curKmh = Math.min(this.maxPlayerKmh, Math.round((p.speed / 12600) * 295));
+      if (curKmh > p.telemetry.maxKmh) p.telemetry.maxKmh = curKmh;
+
+      // Lap-based Knockout Elimination check
+      if (this.raceType === 'elimination') {
+        this.checkElimination();
+      }
+    }
+    this.position = rank;
+
+    // Self-healing finite guards so physics state can never become NaN
+    if (!isFinite(p.x)) p.x = 0;
+    if (!isFinite(p.z)) p.z = 0;
+    if (!isFinite(p.speed)) p.speed = 0;
+    if (!isFinite(p.latVel)) p.latVel = 0;
+
+    // --- ENGINE AUDIO (driven by real RPM, Gear & Tunnel resonance) ---
+    this.audio.updateEngine(
+      p.rpmNorm,
+      p.gear,
+      p.drifting || p.oilSlipTimer > 0.12,
+      p.nitroTimer > 0,
+      isRacing,
+      p.inTunnel
+    );
+  }
+
+  updateAI(dt, isRacing) {
+    const trackLen = this.track.trackLength;
+    const segs = this.track.segments;
+    const segCount = segs.length;
+    const p = this.player;
+    const pDist = p.totalDistance;
+    const playerCarZ = (p.z + CAMERA_DEPTH * CAMERA_HEIGHT * (180 / 170)) % trackLen;
+
+    const signedDistZ = (fromZ, toZ) => {
+      let d = toZ - fromZ;
+      if (d < -trackLen / 2) d += trackLen;
+      if (d > trackLen / 2) d -= trackLen;
+      return d;
+    };
+
+    for (const ai of this.aiCars) {
+      if (ai.eliminated) continue;
+      const seg = this.findSegment(ai.z);
+      const baseIdx = seg.index;
+
+      // Lookahead curvature (entry/apex vs approaching corner)
+      const nearSeg = segs[(baseIdx + 4) % segCount];
+      const midSeg = segs[(baseIdx + 12) % segCount];
+      const farSeg = segs[(baseIdx + 20) % segCount];
+
+      const curCurve = seg.curve;
+      const nearCurve = nearSeg.curve;
+      const aheadCurve = (midSeg.curve + farSeg.curve) * 0.5;
+      const absCur = Math.abs(curCurve);
+      const absAhead = Math.abs(aheadCurve);
+
+      // Timers
+      if (ai.launchDelay > 0 && isRacing) {
+        ai.launchDelay = Math.max(0, ai.launchDelay - dt);
+        continue;
+      }
+      if (ai.nitroTimer > 0) ai.nitroTimer = Math.max(0, ai.nitroTimer - dt);
+      if (ai.nitroCooldown > 0) ai.nitroCooldown = Math.max(0, ai.nitroCooldown - dt);
+      if (ai.driftBoostTimer > 0) ai.driftBoostTimer = Math.max(0, ai.driftBoostTimer - dt);
+      if (ai.overtakeTimer > 0) ai.overtakeTimer = Math.max(0, ai.overtakeTimer - dt);
+      if (ai.errorCooldown > 0) ai.errorCooldown = Math.max(0, ai.errorCooldown - dt);
+      if (ai.errorTimer > 0) ai.errorTimer = Math.max(0, ai.errorTimer - dt);
+      if (ai.oilSlipTimer > 0) ai.oilSlipTimer = Math.max(0, ai.oilSlipTimer - dt);
+
+      // --- 0. SCHEDULED AI PIT-STOP (uses separate Pit Lane cleanly, never re-enters on later laps!) ---
+      if (ai.leavingPit && !seg.pitPhase) {
+        ai.leavingPit = false;
+      }
+      if (isRacing && !ai.hasPitted && ai.lap === ai.pitLap) {
+        if (ai.pitting) {
+          ai.pitTimer -= dt;
+          ai.offset += (1.72 - ai.offset) * Math.min(1, dt * 7);
+          ai.speed = Math.max(0, ai.speed - 14500 * dt);
+          // Smoothly roll to a halt along the Pit bay instead of freezing abruptly
+          const pitMove = ai.speed * dt;
+          ai.z = (ai.z + pitMove) % trackLen;
+          ai.totalDistance += pitMove;
+          ai.braking = ai.speed > 400;
+          ai.drifting = false;
+          ai.nitroTimer = 0;
+          ai.visualSteer = 0;
+          if (ai.pitTimer <= 0) {
+            ai.pitting = false;
+            ai.hasPitted = true;
+            ai.leavingPit = true;
+          }
+          continue;
+        }
+        // Pull into either separate Pit Lane on their scheduled lap once cleanly inside the demarcated box (fair 1.95s stop!)
+        if (seg.isPitBox && ai.offset >= 1.25) {
+          ai.pitting = true;
+          ai.pitTimer = 1.95;
+          continue;
+        }
+      }
+
+      // --- 1. CONTINUOUS PARABOLIC RACING LINE (Outside -> Smooth Turn-In -> Inside Apex -> Exit) ---
+      let desiredOffset = 0;
+      const apexWidth = 0.68 * ai.cornering;
+      const isFinalLap = ai.lap >= this.track.config.laps;
+      const isEnteringPit = isRacing && !ai.hasPitted && ai.lap === ai.pitLap && !!seg.pitApproach;
+
+      if (isEnteringPit) {
+        // Enter the separate Pit Lane via the Pit Entry fork
+        desiredOffset = 1.72;
+      } else if (isRacing && ai.leavingPit && seg.pitPhase === 'lane') {
+        // Cruise down the separate Pit Lane toward the Pit Exit
+        desiredOffset = 1.72;
+      } else if (isRacing && ai.leavingPit && seg.pitPhase === 'exit') {
+        // Merge smoothly from Pit Exit onto the right side of the main straight
+        desiredOffset = 0.68;
+      } else {
+        // Continuous weighted blend eliminates abrupt lane snapping at corner entry!
+        const apexPull = clamp(curCurve * 0.28 + nearCurve * 0.14, -1, 1);
+        const approachSwing = clamp(-aheadCurve * 0.22, -1, 1) * (1 - Math.min(1, absCur * 0.45));
+        const straightLane = ((ai.id % 3) - 1) * 0.30 * (1 - Math.min(1, (absCur + absAhead) * 0.25));
+        desiredOffset = clamp((apexPull + approachSwing) * apexWidth + straightLane, -0.78, 0.78);
+      }
+
+      // --- 2. PLAYER PRESSURE & OCCASIONAL HUMAN ERROR ON SHARP CORNERS ---
+      const dzToPlayer = signedDistZ(ai.z, playerCarZ);
+      const playerInPit = p.pitting || (seg.pitPhase && p.x > 1.22);
+
+      if (isRacing && !playerInPit && dzToPlayer < -150 && dzToPlayer > -560 && Math.abs(p.x - ai.offset) < 0.65) {
+        ai.pressure = Math.min(1, ai.pressure + dt * 0.42);
+      } else {
+        ai.pressure = Math.max(0, ai.pressure - dt * 0.35);
+      }
+
+      if (isRacing && ai.errorTimer <= 0 && ai.errorCooldown <= 0 && absCur >= 3.0 && ai.speed > ai.maxSpeed * 0.70) {
+        // Sustained player pressure slightly raises mistake chance on less-experienced drivers
+        const pressureMult = 1 + ai.pressure * (1.15 - ai.skill) * 4.5;
+        const chance = ai.errorRate * (this.difficulty.aiErrorMult || 1) * pressureMult * dt * 2.2;
+        if (Math.random() < chance) {
+          ai.errorTimer = 0.75 + Math.random() * 0.4;
+          ai.errorDir = -Math.sign(curCurve); // runs slightly wide on exit
+          ai.errorCooldown = 8 + Math.random() * 6;
+          ai.pressure = 0;
+        }
+      }
+      if (ai.errorTimer > 0) {
+        desiredOffset = clamp(ai.errorDir * 1.08, -1.16, 1.16);
+      }
+
+      // --- 3. SMART RACECRAFT: MULTI-LANE OVERTAKE, INSIDE DIVEBOMB, SLIPSTREAM & SIDE-BY-SIDE ---
+      let inSlipstream = false;
+      let blockedAhead = false;
+      let sideCarOffset = null;
+      const nearbyObstacles = this._obstacles;
+      nearbyObstacles.length = 0;
+
+      // Scan other AI cars (wider proactive spacing to prevent traffic pile-ups)
+      let closestAheadSpeed = Infinity;
+      for (const other of this.aiCars) {
+        if (other.id === ai.id || other.pitting || other.eliminated) continue;
+        const dz = signedDistZ(ai.z, other.z);
+        if (Math.abs(dz) < 320 && Math.abs(other.offset - ai.offset) < 0.72) {
+          sideCarOffset = other.offset;
+        }
+        if (dz > 180 && dz < 1400 && Math.abs(other.offset - ai.offset) < 0.34) {
+          inSlipstream = true;
+        }
+        if (dz > 80 && dz < 1250) {
+          nearbyObstacles.push({ offset: other.offset, dz, speed: other.speed });
+          if (Math.abs(other.offset - desiredOffset) < 0.54 && other.speed < ai.speed + 600) {
+            blockedAhead = true;
+            if (dz < 480 && other.speed < closestAheadSpeed) closestAheadSpeed = other.speed;
+          }
+        }
+      }
+
+      // Scan player car (ignored if player is inside the separate Pit Lane)
+      if (isRacing && !playerInPit) {
+        if (Math.abs(dzToPlayer) < 340 && Math.abs(p.x - ai.offset) < 0.74) {
+          sideCarOffset = p.x;
+        }
+        if (dzToPlayer > 220 && dzToPlayer < 1450 && Math.abs(p.x - ai.offset) < 0.34) {
+          inSlipstream = true;
+        }
+        if (dzToPlayer > 90 && dzToPlayer < 1200) {
+          nearbyObstacles.push({ offset: p.x, dz: dzToPlayer, speed: p.speed });
+          if (Math.abs(p.x - desiredOffset) < 0.54 && p.speed < ai.speed + 550) {
+            blockedAhead = true;
+            if (dzToPlayer < 480 && p.speed < closestAheadSpeed) closestAheadSpeed = p.speed;
+          }
+        }
+      }
+
+      // Release overtake lock on sharp corners so AI cleanly takes the apex (unless side-by-side)
+      if (absCur >= 2.6 && sideCarOffset === null) {
+        ai.overtakeTimer = 0;
+      }
+
+      // Slipstream Slingshot: once draft is charged and closing in, pop out to the clearest lane!
+      const wantsSlingshot = inSlipstream && ai.slipstream > 0.52 && nearbyObstacles.some((o) => o.dz < 680);
+
+      if ((blockedAhead || wantsSlingshot) && ai.errorTimer <= 0 && !seg.pitPhase && !isEnteringPit && !ai.leavingPit) {
+        if (ai.overtakeTimer <= 0 || ai.overtakeLane === null) {
+          const insideApexSign = Math.abs(nearCurve) > 1.5 ? Math.sign(nearCurve) : 0;
+          let bestLane = desiredOffset;
+          let bestScore = -Infinity;
+          for (let cIdx = 0; cIdx < CANDIDATE_LANES.length; cIdx++) {
+            const lane = CANDIDATE_LANES[cIdx];
+            let minClear = 2.0;
+            for (const obs of nearbyObstacles) {
+              const clear = Math.abs(lane - obs.offset);
+              if (clear < minClear) minClear = clear;
+            }
+            const distFromIdeal = Math.abs(lane - desiredOffset);
+            // Aggressive drivers prefer diving to the INSIDE apex when out-braking into a corner!
+            const insideBonus = insideApexSign !== 0 && Math.sign(lane) === insideApexSign ? ai.aggression * 0.55 : 0;
+            const score = minClear * 2.4 - distFromIdeal * 0.45 + insideBonus;
+            if (score > bestScore) {
+              bestScore = score;
+              bestLane = lane;
+            }
+          }
+          ai.overtakeLane = bestLane;
+          ai.overtakeTimer = 0.92; // Smooth commitment hysteresis prevents rapid left-right lane jitter
+        }
+        desiredOffset = ai.overtakeLane;
+      } else if (ai.overtakeTimer > 0 && ai.overtakeLane !== null && !seg.pitPhase) {
+        desiredOffset = ai.overtakeLane;
+      }
+
+      // --- 4. LEADER DEFENSE (gentle, fair defense only at safe distance — never chops into player's nose!) ---
+      if (
+        isRacing &&
+        !playerInPit &&
+        ai.errorTimer <= 0 &&
+        !blockedAhead &&
+        sideCarOffset === null &&
+        (ai.aggression >= 0.82 || isFinalLap) &&
+        dzToPlayer < -460 &&
+        dzToPlayer > -1150 &&
+        absCur < 2.0
+      ) {
+        const defendWeight = isFinalLap ? 0.42 : 0.30;
+        const defendTarget = clamp(p.x, -0.68, 0.68);
+        desiredOffset = desiredOffset * (1 - defendWeight) + defendTarget * defendWeight;
+      }
+
+      // Side-by-side wheel-to-wheel awareness: give generous room (0.64) so clean passes don't cause bumps!
+      if (sideCarOffset !== null && ai.errorTimer <= 0 && !seg.pitPhase) {
+        if (ai.offset >= sideCarOffset) {
+          desiredOffset = Math.max(desiredOffset, clamp(sideCarOffset + 0.64, -0.88, 0.88));
+        } else {
+          desiredOffset = Math.min(desiredOffset, clamp(sideCarOffset - 0.64, -0.88, 0.88));
+        }
+      }
+
+      // --- 4B. REALISTIC OIL SLICK AVOIDANCE & SLIP PHYSICS ---
+      if (isRacing && !seg.pitPhase && !isEnteringPit && !ai.leavingPit) {
+        // Check if AI actually drove over an oil slick
+        if (seg.oilSlick && Math.abs(ai.offset - seg.oilSlick.offset) < seg.oilSlick.width * 0.92) {
+          if (ai.oilSlipTimer <= 0.12) {
+            ai.oilSlipDir = curCurve !== 0 ? -Math.sign(curCurve) : (Math.sign(ai.offset - seg.oilSlick.offset) || (ai.id % 2 === 0 ? 1 : -1));
+            ai.bumpVelX += ai.oilSlipDir * 0.85;
+          }
+          ai.oilSlipTimer = 0.62;
+        }
+
+        // Look ahead (+4..+15 segments) and realistically steer around oil — unless boxed in or under high pressure!
+        if (ai.errorTimer <= 0 && sideCarOffset === null && ai.pressure < 0.72) {
+          for (let look = 4; look <= 15; look++) {
+            const lookSeg = segs[(baseIdx + look) % segCount];
+            if (lookSeg.oilSlick && Math.abs(lookSeg.oilSlick.offset - desiredOffset) < lookSeg.oilSlick.width + 0.26) {
+              const dodgeMargin = 0.62;
+              const leftChoice = clamp(lookSeg.oilSlick.offset - dodgeMargin, -0.84, 0.84);
+              const rightChoice = clamp(lookSeg.oilSlick.offset + dodgeMargin, -0.84, 0.84);
+              const leftClear = Math.abs(leftChoice - lookSeg.oilSlick.offset) >= lookSeg.oilSlick.width + 0.12;
+              const rightClear = Math.abs(rightChoice - lookSeg.oilSlick.offset) >= lookSeg.oilSlick.width + 0.12;
+              if (leftClear && (!rightClear || Math.abs(leftChoice - ai.offset) <= Math.abs(rightChoice - ai.offset))) {
+                desiredOffset = leftChoice;
+              } else if (rightClear) {
+                desiredOffset = rightChoice;
+              }
+              break;
+            }
+          }
+        }
+      }
+
+      // Update AI slipstream charge
+      if (inSlipstream && ai.speed > ai.maxSpeed * 0.55) {
+        ai.slipstream = Math.min(1, ai.slipstream + dt * 1.1);
+      } else {
+        ai.slipstream = Math.max(0, ai.slipstream - dt * 1.4);
+      }
+
+      // --- 5. STEERING & VISUAL LEAN (strict Pit Wall separation when not pitting!) ---
+      const prevOffset = ai.offset;
+      const lateralRate = ai.errorTimer > 0 ? 1.8 : absCur < 1.0 ? 2.1 + ai.cornering * 0.65 : 2.7 + ai.cornering * 0.95;
+      const allowPitLane = isEnteringPit || ai.leavingPit;
+      const aiMaxOffset = allowPitLane ? 2.0 : seg.pitPhase === 'lane' ? 0.96 : 1.18;
+      ai.targetOffset = clamp(desiredOffset, -1.18, aiMaxOffset);
+      ai.offset += (ai.targetOffset - ai.offset) * Math.min(1, dt * lateralRate);
+      if (Math.abs(ai.bumpVelX) > 0.01) {
+        ai.offset = clamp(ai.offset + ai.bumpVelX * dt, -1.18, aiMaxOffset);
+        ai.bumpVelX *= Math.pow(0.06, dt);
+      } else {
+        ai.bumpVelX = 0;
+      }
+
+      const lateralVel = (ai.offset - prevOffset) / Math.max(dt, 0.001);
+      const steerSignal = clamp(lateralVel * 0.9 + curCurve * 0.18, -1, 1);
+      ai.steer += (steerSignal - ai.steer) * Math.min(1, dt * 10);
+
+      if (Math.abs(ai.steer) < 0.18) ai.visualSteer = 0;
+      else if (Math.abs(ai.steer) < 0.62) ai.visualSteer = Math.sign(ai.steer);
+      else ai.visualSteer = Math.sign(ai.steer) * 2;
+
+      const aiInPitRoad = seg.pitPhase && ai.offset >= 1.22 && ai.offset <= 2.1;
+      ai.offRoad = !aiInPitRoad && Math.abs(ai.offset) > 1.02;
+      const wasDrifting = ai.drifting;
+      ai.drifting = (absCur >= 3.0 && ai.speed > ai.maxSpeed * 0.65 && !ai.offRoad) || ai.oilSlipTimer > 0.1;
+      if (ai.drifting) {
+        ai.driftTime += dt;
+      } else {
+        if (wasDrifting && ai.driftTime > 0.55) {
+          ai.driftBoostTimer = 0.75; // Realistic corner-exit drift boost!
+        }
+        ai.driftTime = 0;
+      }
+
+      // --- 6. AI NITRO ON STRAIGHTS (saves last charge for Final Lap battles!) ---
+      const gap = ai.totalDistance - pDist;
+      const canSpendNitro = isFinalLap ? ai.nitroCharges > 0 : ai.nitroCharges > 1;
+      if (
+        isRacing &&
+        canSpendNitro &&
+        ai.nitroTimer <= 0 &&
+        ai.nitroCooldown <= 0 &&
+        absCur < 0.7 &&
+        absAhead < 1.0 &&
+        ai.speed > ai.maxSpeed * 0.62 &&
+        gap < (isFinalLap ? 3600 : 2400)
+      ) {
+        if (Math.random() < (isFinalLap ? 1.05 : 0.55) * dt) {
+          ai.nitroCharges--;
+          ai.nitroTimer = 2.1;
+          ai.nitroCooldown = isFinalLap ? 5.5 : 8 + Math.random() * 5;
+        }
+      }
+
+      // --- 7. TARGET SPEED, FINAL LAP PUSH, WEATHER ADAPTATION & SMOOTH RUBBER-BANDING ---
+      const maxCornerCurve = Math.max(absCur, Math.abs(nearCurve) * 0.9, absAhead * 0.75);
+      const isWetTrack = !seg.isTunnel && (this.weatherType === 'rain' || this.weatherType === 'snow');
+      const wetCornerFactor = isWetTrack ? 1 + this.weatherIntensity * 0.18 : 1.0;
+      const cornerSlowdown = 1 - Math.min(0.26, maxCornerCurve * (0.042 - ai.cornering * 0.014) * wetCornerFactor);
+
+      // Subtle, realistic motorsport pace balancing (rewards clean driving without artificial rubber-band spikes)
+      let rubber = 1.0;
+      if (gap > 6400) {
+        rubber = this.difficulty.rubberAhead;
+      } else if (gap > 2600) {
+        const t = (gap - 2600) / 3800;
+        rubber = 1.0 - t * (1.0 - this.difficulty.rubberAhead);
+      } else if (gap < -4800) {
+        rubber = this.difficulty.rubberBehind;
+      } else if (gap < -1800) {
+        const t = (-gap - 1800) / 3000;
+        rubber = 1.0 + t * (this.difficulty.rubberBehind - 1.0);
+      }
+
+      let targetSpeed = ai.maxSpeed * cornerSlowdown * rubber * (isFinalLap ? 1.02 : 1.0);
+      if (ai.slipstream > 0.2) targetSpeed *= 1 + ai.slipstream * 0.12;
+      if (ai.driftBoostTimer > 0) targetSpeed *= 1.06;
+      if (ai.nitroTimer > 0) targetSpeed *= 1.14;
+      if (ai.offRoad || ai.errorTimer > 0) targetSpeed *= 0.74;
+      if (ai.oilSlipTimer > 0) targetSpeed *= 0.83;
+
+      // Subtle hill slope effect on AI speed
+      const aiSlope = clamp((seg.p2.world.y - seg.p1.world.y) / SEGMENT_LENGTH, -0.35, 0.35);
+      targetSpeed -= aiSlope * 700;
+
+      const aiSpeedCap = ai.nitroTimer > 0 || ai.slipstream > 0.4 ? this.maxPlayerSpeed * 1.005 : this.maxPlayerSpeed * 0.99;
+      targetSpeed = Math.min(aiSpeedCap, targetSpeed);
+      // Proactive braking if boxed in directly behind a slower car (prevents rear-end crashes!)
+      if (blockedAhead && closestAheadSpeed < Infinity) {
+        targetSpeed = Math.min(targetSpeed, closestAheadSpeed * 0.96);
+      }
+
+      // Braking state (lights up rear taillights when slowing down for corners!)
+      ai.braking = ai.speed > targetSpeed + 420 && (absAhead >= 1.8 || absCur >= 2.2);
+      // Realistic progressive acceleration curve (strong corner-exit drive for skilled drivers, smooth high-speed taper)
+      const aiSpeedFrac = clamp(ai.speed / Math.max(1, this.maxPlayerSpeed), 0, 1);
+      const exitBonus = absCur < 1.2 && absAhead < 1.5 ? ai.skill * 0.18 : 0;
+      const accelRate = ai.braking ? 3.8 : ai.nitroTimer > 0 ? 3.0 : (2.25 + exitBonus - aiSpeedFrac * 0.82);
+      ai.speed += (targetSpeed - ai.speed) * Math.min(1, dt * accelRate);
+
+      if (!isFinite(ai.offset)) ai.offset = 0;
+      if (!isFinite(ai.speed)) ai.speed = 0;
+
+      const move = ai.speed * dt;
+      ai.z += move;
+      ai.totalDistance += move;
+
+      if (ai.z >= trackLen) {
+        ai.z -= trackLen;
+        ai.lap++;
+        if (ai.lap > this.track.config.laps && !ai.finished) {
+          ai.finished = true;
+          ai.finishTime = this.player.totalTime;
+        }
+      }
+    }
+  }
+
+  resolveAICollisions() {
+    const trackLen = this.track.trackLength;
+    const cars = this.aiCars;
+    const HIT_W = 0.30;
+    const HIT_Z = 160;
+
+    for (let i = 0; i < cars.length; i++) {
+      for (let j = i + 1; j < cars.length; j++) {
+        const a = cars[i];
+        const b = cars[j];
+        if (a.pitting || b.pitting || a.eliminated || b.eliminated) continue;
+
+        let diffZ = b.z - a.z;
+        if (diffZ < -trackLen / 2) diffZ += trackLen;
+        if (diffZ > trackLen / 2) diffZ -= trackLen;
+
+        const dx = a.offset - b.offset;
+        const absX = Math.abs(dx);
+        const absZ = Math.abs(diffZ);
+
+        if (absZ < HIT_Z && absX < HIT_W) {
+          const overlapX = HIT_W - absX;
+          const overlapZ = HIT_Z - absZ;
+          const dir = dx === 0 ? -1 : Math.sign(dx);
+
+          if (overlapZ < overlapX * 420 && absZ > 55) {
+            // Rear-end between AI cars: separate Z + transfer momentum
+            if (diffZ > 0) {
+              a.z = (a.z - overlapZ * 0.8 + trackLen) % trackLen;
+              a.totalDistance -= overlapZ * 0.8;
+              const closing = Math.max(0, a.speed - b.speed);
+              a.speed = Math.max(1800, Math.min(a.speed * 0.78, b.speed * 0.88));
+              b.speed = Math.min(this.maxPlayerSpeed * 0.99, b.speed + closing * 0.14);
+            } else {
+              b.z = (b.z - overlapZ * 0.8 + trackLen) % trackLen;
+              b.totalDistance -= overlapZ * 0.8;
+              const closing = Math.max(0, b.speed - a.speed);
+              b.speed = Math.max(1800, Math.min(b.speed * 0.78, a.speed * 0.88));
+              a.speed = Math.min(this.maxPlayerSpeed * 0.99, a.speed + closing * 0.14);
+            }
+          } else {
+            // Side-to-side bounce between AI cars
+            const sep = overlapX * 0.55;
+            a.offset = clamp(a.offset + dir * sep, -1.0, 1.0);
+            b.offset = clamp(b.offset - dir * sep, -1.0, 1.0);
+            a.bumpVelX += dir * 1.2;
+            b.bumpVelX -= dir * 1.2;
+            a.speed = Math.max(1800, a.speed * 0.84);
+            b.speed = Math.max(1800, b.speed * 0.84);
+          }
+
+          // Heavy AI-vs-AI contact occasionally spills a dynamic oil slick
+          if (Math.random() < 0.20) {
+            const impactSeg = this.findSegment(a.z);
+            this.spawnOilSlick(impactSeg.index - 1, (a.offset + b.offset) * 0.5, true);
+          }
+        }
+      }
+    }
+  }
+
+  checkElimination() {
+    if (this.phase !== 'racing' || this.activeRacers <= 1) return;
+    const targetLap = this.lastEliminatedLap + 1;
+
+    // Gather all active racers (player + non-eliminated AI)
+    const active = [
+      { isPlayer: true, lap: this.player.lap, dist: this.player.totalDistance, ref: this.player },
+      ...this.aiCars
+        .filter((a) => !a.eliminated)
+        .map((a) => ({ isPlayer: false, lap: a.lap, dist: a.totalDistance, ref: a })),
+    ];
+
+    // Count how many active racers have already completed targetLap
+    const completedCount = active.filter((r) => r.lap > targetLap).length;
+    if (completedCount >= active.length - 1) {
+      // Find the last-place active racer (lowest totalDistance)
+      active.sort((a, b) => a.dist - b.dist);
+      const loser = active[0];
+      this.lastEliminatedLap = targetLap;
+
+      if (loser.isPlayer) {
+        this.playerEliminated = true;
+        this.phase = 'finished';
+        this.audio.playTireBlowout();
+        this.buildFinalStandings();
+      } else {
+        loser.ref.eliminated = true;
+        loser.ref.speed = 0;
+        this.activeRacers = Math.max(1, this.activeRacers - 1);
+        this.audio.playBeep(true);
+        if (this.activeRacers <= 1) {
+          // Player is the sole survivor -> Instant Elimination Victory!
+          this.phase = 'finished';
+          this.audio.playLapFanfare(true);
+          this.buildFinalStandings();
+        } else {
+          this.triggerBanner(`🔥 ${loser.ref.name} ELIMINADO! (${this.activeRacers} RESTAM)`, '#ff3b6b', 2.0);
+        }
+      }
+    }
+  }
+
+  buildFinalStandings() {
+    const entries = [
+      {
+        name: this.raceType === 'split' ? 'JOGADOR 1' : 'VOCÊ',
+        isPlayer: true,
+        playerNum: 1,
+        distance: this.player.totalDistance,
+        time: this.player.finished ? this.player.finishTime : this.player.totalTime,
+      },
+      ...(this.raceType === 'split' && this.player2
+        ? [{
+            name: 'JOGADOR 2',
+            isPlayer: true,
+            playerNum: 2,
+            distance: this.player2.totalDistance,
+            time: this.player2.finished ? this.player2.finishTime : this.player2.totalTime,
+          }]
+        : []),
+      ...Array.from(this.remotePlayers.values()).map((rp) => ({
+        name: `${rp.name} (LAN)`,
+        isPlayer: false,
+        isRemote: true,
+        distance: rp.totalDistance,
+        time: rp.finished ? rp.finishTime : this.player.totalTime + Math.max(0.2, (this.player.totalDistance - rp.totalDistance) / 10000),
+      })),
+      ...this.aiCars.map((ai) => ({
+        name: ai.name,
+        isPlayer: false,
+        distance: ai.totalDistance,
+        time: ai.finished ? ai.finishTime : this.player.totalTime + Math.max(0.2, (this.player.totalDistance - ai.totalDistance) / 10000),
+      })),
+    ];
+
+    entries.sort((a, b) => b.distance - a.distance);
+    this.finishOrder = entries;
+  }
+
+  updatePlayer2(dt, input, isRacing) {
+    const p = this.player2;
+    const phys = this.carDef2.physics;
+    const trackLen = this.track.trackLength;
+    const segs = this.track.segments;
+    const segCount = segs.length;
+
+    if (p.bannerTimer > 0) p.bannerTimer = Math.max(0, p.bannerTimer - dt);
+    if (p.hitCooldown > 0) p.hitCooldown = Math.max(0, p.hitCooldown - dt);
+    if (p.nitroTimer > 0) p.nitroTimer = Math.max(0, p.nitroTimer - dt);
+    if (p.driftBoostTimer > 0) p.driftBoostTimer = Math.max(0, p.driftBoostTimer - dt);
+    if (p.shiftCutTimer > 0) p.shiftCutTimer = Math.max(0, p.shiftCutTimer - dt);
+    if (p.shiftBoostTimer > 0) p.shiftBoostTimer = Math.max(0, p.shiftBoostTimer - dt);
+    if (p.backfireTimer > 0) p.backfireTimer = Math.max(0, p.backfireTimer - dt);
+    if (p.slingshotTimer > 0) p.slingshotTimer = Math.max(0, p.slingshotTimer - dt);
+    if (p.pitCooldown > 0) p.pitCooldown = Math.max(0, p.pitCooldown - dt);
+    if (p.oilSlipTimer > 0) p.oilSlipTimer = Math.max(0, p.oilSlipTimer - dt);
+
+    const p2Active = isRacing && !p.finished;
+    if (p2Active) {
+      p.lapTime += dt;
+      p.totalTime += dt;
+    }
+
+    const visualZ = (p.z + CAMERA_DEPTH * CAMERA_HEIGHT * (180 / 170)) % trackLen;
+    const seg = this.findSegment(visualZ);
+    const speedRatio = p.speed / phys.maxSpeed;
+    p.inTunnel = !!seg.isTunnel;
+
+    const triggerP2Banner = (text, color = '#facc15', dur = 1.0) => {
+      p.bannerText = text;
+      p.bannerColor = color;
+      p.bannerTimer = dur;
+      p.bannerDuration = Math.max(0.2, dur);
+    };
+
+    // Nitro
+    if (p2Active && input.nitro && p.nitroCharges > 0 && p.nitroTimer <= 0 && p.speed > 1500 && p.fuel > 0 && !p.tireBlown && !p.pitting) {
+      p.nitroCharges--;
+      p.nitroTimer = phys.nitroDuration;
+      this.audio.playBoost(1.15);
+      triggerP2Banner('P2 NITRO!', '#00e5ff', 1.0);
+    }
+
+    // Pit-Stop (instant stop inside either Pit Box!)
+    if (p2Active) {
+      if (p.pitting) {
+        p.x = 1.72;
+        p.speed = 0;
+        p.latVel = 0;
+        p.bumpVelX = 0;
+        p.drifting = false;
+        p.nitroTimer = 0;
+        p.steer = 0;
+        p.steerInput = 0;
+        p.pitProgress = Math.min(1, p.pitProgress + dt / 1.95);
+        p.fuel = Math.min(100, p.fuel + (100 / 1.9) * dt);
+        p.tires = Math.min(100, p.tires + (100 / 1.9) * dt);
+        p.health = Math.min(100, p.health + (100 / 1.9) * dt);
+        if (p.pitProgress >= 1 && p.fuel >= 100 && p.tires >= 100 && p.health >= 100) {
+          p.fuel = 100;
+          p.tires = 100;
+          p.health = 100;
+          p.tireBlown = false;
+          p.criticalDamage = false;
+          p.pitting = false;
+          p.pitProgress = 0;
+          p.pitCooldown = 5.0;
+          p.gear = 1;
+          this.audio.playBeep(true);
+          triggerP2Banner('P2 PRONTO! VAI!', '#32ff7e', 1.2);
+        }
+      } else if (seg.isPitBox && p.x >= 1.28 && (p.fuel < 92 || p.tires < 92 || p.health < 92) && p.pitCooldown <= 0) {
+        p.pitting = true;
+        p.speed = 0;
+        p.x = 1.72;
+        p.pitProgress = 0;
+        triggerP2Banner('P2 PIT-STOP!', '#32ff7e', 1.9);
+      } else {
+        const burnBase = phys.fuelBurn || 1.0;
+        const throttleFactor = input.up ? 0.65 + p.rpmNorm * 0.55 : 0.18;
+        p.fuel = Math.max(0, p.fuel - 1.52 * burnBase * throttleFactor * (p.nitroTimer > 0 ? 1.8 : 1.0) * dt);
+        if (p.speed > 600 && !p.tireBlown) {
+          let wear = 0.42 + (Math.abs(seg.curve) > 1.5 && speedRatio > 0.6 ? 0.75 : 0) + (p.drifting ? 2.35 : 0) + (p.offRoad ? 3.1 : 0);
+          p.tires = Math.max(0, p.tires - (wear / (phys.tireDurability || 1.0)) * dt);
+          if (p.tires <= 0) {
+            p.tireBlown = true;
+            p.drifting = false;
+            this.audio.playTireBlowout();
+            triggerP2Banner('P2 PNEU ESTOUROU!', '#ff3b6b', 1.6);
+          }
+        }
+      }
+    }
+
+    // Gearbox & RPM
+    const shiftCutMult = phys.shiftCutMult || 1.0;
+    if (p2Active && !p.pitting) {
+      if (this.gearboxMode === 'manual') {
+        if (input.shiftUp && p.gear < MAX_GEARS) {
+          const isPerfect = p.rpm >= 7300 && p.rpm <= 8500;
+          p.gear++;
+          p.shiftCutTimer = (isPerfect ? 0.04 : 0.08) * shiftCutMult;
+          p.backfireTimer = isPerfect ? 0.24 : 0.14;
+          if (isPerfect) p.shiftBoostTimer = phys.shiftBoostDur || 0.35;
+          this.audio.playGearShift(isPerfect);
+        } else if (input.shiftDown && p.gear > 1) {
+          p.gear--;
+          p.shiftCutTimer = 0.05 * shiftCutMult;
+          p.backfireTimer = 0.14;
+          this.audio.playGearShift(false);
+        }
+      } else {
+        if (p.gear < MAX_GEARS && p.rpm >= 8350 && input.up && p.shiftCutTimer <= 0) {
+          p.gear++;
+          p.shiftCutTimer = 0.07 * shiftCutMult;
+          p.backfireTimer = 0.16;
+        } else if (p.gear > 1 && p.rpm <= 3400 && p.shiftCutTimer <= 0) {
+          p.gear--;
+          p.shiftCutTimer = 0.05 * shiftCutMult;
+        }
+      }
+    }
+    const gearMaxSpeed = this.maxPlayer2Speed * GEAR_RATIOS[p.gear - 1];
+    const prevGearTop = p.gear === 1 ? 0 : this.maxPlayer2Speed * GEAR_RATIOS[p.gear - 2] * 0.62;
+    const speedInGear = clamp((p.speed - prevGearTop) / Math.max(1, gearMaxSpeed - prevGearTop), 0, 1.06);
+    const targetRpm = IDLE_RPM + speedInGear * (REDLINE_RPM - IDLE_RPM);
+    p.rpm += (targetRpm - p.rpm) * Math.min(1, dt * 14);
+    p.rpm = clamp(p.rpm, IDLE_RPM, REDLINE_RPM);
+    p.rpmNorm = clamp((p.rpm - IDLE_RPM) / (REDLINE_RPM - IDLE_RPM), 0.08, 1);
+
+    // Oil slick detection & lookahead warning
+    p.oilWarningAhead = false;
+    if (p2Active && !p.pitting) {
+      if (seg.oilSlick && Math.abs(p.x - seg.oilSlick.offset) < seg.oilSlick.width * 0.96) {
+        if (p.oilSlipTimer <= 0.14) {
+          p.oilSlipDir = Math.sign(p.steer) || Math.sign(p.x - seg.oilSlick.offset) || 1;
+          p.latVel += p.oilSlipDir * (0.68 + speedRatio * 0.55);
+          triggerP2Banner('🛢️ ÓLEO!', '#c084fc', 0.75);
+        }
+        p.oilSlipTimer = 0.68;
+      }
+      for (let look = 5; look <= 18; look++) {
+        const s = segs[(seg.index + look) % segCount];
+        if (s.oilSlick && Math.abs(s.oilSlick.offset - p.x) < s.oilSlick.width + 0.34) {
+          p.oilWarningAhead = true;
+          break;
+        }
+      }
+    }
+
+    // Slipstream behind AI or P1
+    let inDraft = false;
+    if (p2Active && speedRatio > 0.48 && !p.pitting) {
+      const p1VisualZ = (this.player.z + CAMERA_DEPTH * CAMERA_HEIGHT * (180 / 170)) % trackLen;
+      let dzP1 = p1VisualZ - visualZ;
+      if (dzP1 < -trackLen / 2) dzP1 += trackLen;
+      if (dzP1 > trackLen / 2) dzP1 -= trackLen;
+      if (!this.player.pitting && dzP1 > 140 && dzP1 < 1650 && Math.abs(this.player.x - p.x) < 0.36) {
+        inDraft = true;
+      } else {
+        for (const ai of this.aiCars) {
+          if (ai.pitting || ai.eliminated) continue;
+          let dz = ai.z - visualZ;
+          if (dz < -trackLen / 2) dz += trackLen;
+          if (dz > trackLen / 2) dz -= trackLen;
+          if (dz > 140 && dz < 1650 && Math.abs(ai.offset - p.x) < 0.36) {
+            inDraft = true;
+            break;
+          }
+        }
+      }
+    }
+    if (inDraft) {
+      p.slipstream = Math.min(1, p.slipstream + dt * 1.25);
+    } else {
+      if (p.slipstream >= 0.58 && p.slingshotTimer <= 0 && p2Active && !p.offRoad && !p.pitting && input.up) {
+        p.slingshotTimer = 1.35;
+        this.audio.playBoost(1.25);
+        triggerP2Banner('⚡ ESTILINGUE!', '#00e5ff', 0.9);
+      }
+      p.slipstream = Math.max(0, p.slipstream - dt * 1.45);
+    }
+
+    // Acceleration, Aero Drag, Slope & Speed Cap
+    const rpmPeakDist = (p.rpm - 6800) / 3600;
+    let torqueMult = clamp(1.12 - rpmPeakDist * rpmPeakDist * 0.42, 0.62, 1.12);
+    const gearMult = GEAR_TORQUE_MULTS[p.gear - 1] || 0.7;
+    if (p.shiftCutTimer > 0) torqueMult *= 0.28;
+    if (p.shiftBoostTimer > 0) torqueMult *= phys.shiftBoostMult || 1.25;
+
+    let currentMaxSpeed = phys.maxSpeed;
+    let currentAccel = phys.accel * torqueMult * gearMult;
+    if (p.nitroTimer > 0) {
+      currentMaxSpeed = this.maxPlayer2Speed;
+      currentAccel = phys.accel * (phys.nitroAccelMult || 2.1) * Math.max(0.85, torqueMult) * Math.max(0.85, gearMult);
+    } else if (p.driftBoostTimer > 0) {
+      currentMaxSpeed = Math.min(this.maxPlayer2Speed, phys.maxSpeed * (p.driftBoostPower || phys.driftBoost));
+      currentAccel = phys.accel * 1.55 * Math.max(0.85, torqueMult) * Math.max(0.85, gearMult);
+    }
+    if (p.slipstream > 0.2 || p.slingshotTimer > 0) {
+      const dp = Math.max(p.slipstream, p.slingshotTimer > 0 ? 0.95 : 0);
+      currentMaxSpeed *= 1 + dp * 0.14;
+      currentAccel *= 1 + dp * 0.32;
+    }
+    if (this.gearboxMode === 'manual' && p.gear < MAX_GEARS) {
+      currentMaxSpeed = Math.min(currentMaxSpeed, gearMaxSpeed);
+    }
+    currentMaxSpeed = Math.min(currentMaxSpeed, this.maxPlayer2Speed);
+    if (p.fuel <= 0) { currentMaxSpeed = Math.min(currentMaxSpeed, kmhToSpeed(85)); currentAccel *= 0.55; }
+    else if (p.tireBlown) { currentMaxSpeed = Math.min(currentMaxSpeed, kmhToSpeed(115)); currentAccel *= 0.65; }
+    else if (p.criticalDamage) { currentMaxSpeed = Math.min(currentMaxSpeed, kmhToSpeed(125)); currentAccel *= 0.62; }
+    if (p.oilSlipTimer > 0) currentAccel *= 0.58;
+
+    const inPitRoad =
+      (seg.pitPhase === 'lane' && p.x >= 1.24 && p.x <= 2.18) ||
+      ((seg.pitPhase === 'entry' || seg.pitPhase === 'exit') && p.x >= 0.94 && p.x <= 1.0 + 1.18 * (seg.pitBlend || 1));
+    const absX = Math.abs(p.x);
+    p.onCurb = !inPitRoad && absX > 0.94 && absX <= 1.14;
+    p.offRoad = !inPitRoad && absX > 1.14;
+    const offRoadDepth = p.offRoad ? clamp((absX - 1.14) / 0.35, 0.25, 1.0) : 0;
+    if (p.offRoad) {
+      currentMaxSpeed = Math.min(currentMaxSpeed, phys.maxSpeed * (1 - offRoadDepth * (1 - this.difficulty.offRoadCap)));
+    }
+
+    const speedFrac = clamp(p.speed / Math.max(1, this.maxPlayer2Speed), 0, 1.1);
+    const aeroDrag = phys.accel * 0.42 * speedFrac * speedFrac * (1 - Math.max(p.slipstream, p.slingshotTimer > 0 ? 0.9 : 0) * 0.48);
+    const slopeAccel = -clamp((seg.p2.world.y - seg.p1.world.y) / SEGMENT_LENGTH, -0.35, 0.35) * 1350;
+
+    p.braking = p2Active && ((input.down && p.speed > 500) || p.pitting);
+    if (p2Active && !p.pitting) {
+      if (input.up) {
+        p.speed += (Math.max(phys.accel * 0.14, currentAccel - aeroDrag) + slopeAccel) * dt;
+      } else if (input.down) {
+        p.speed -= (phys.braking * (0.78 + speedFrac * 0.34) + aeroDrag * 0.85) * dt;
+      } else {
+        p.speed -= (phys.accel * 0.16 + aeroDrag * 1.15 - slopeAccel) * dt;
+      }
+    } else if (!p2Active) {
+      p.speed = Math.max(p.speed - phys.accel * 0.6 * dt, 3000);
+    }
+    if (p.speed > currentMaxSpeed) p.speed -= phys.accel * (p.offRoad ? 1.4 : 0.85) * dt;
+    p.speed = clamp(p.speed, 0, this.maxPlayer2Speed);
+
+    // Steering & Subtle 3-Tier Drift
+    const rawSteer = p.pitting || !p2Active ? 0 : (input.right ? 1 : 0) - (input.left ? 1 : 0);
+    if (rawSteer !== 0) {
+      const rampRate = Math.sign(rawSteer) !== Math.sign(p.steerInput) && p.steerInput !== 0 ? 15.0 : 7.5;
+      p.steerInput += (rawSteer - p.steerInput) * Math.min(1, dt * rampRate);
+    } else {
+      p.steerInput += (0 - p.steerInput) * Math.min(1, dt * 14.0);
+    }
+    const curvedSteer = Math.sign(p.steerInput) * Math.pow(Math.abs(p.steerInput), 1.3);
+    const steerFactor = phys.handling * (p.braking && speedRatio > 0.35 ? 1.14 : 1.0) * (1.04 - clamp(speedRatio, 0, 1.1) * 0.20) * Math.min(1, speedRatio * 1.4);
+
+    if (p2Active && input.drift && speedRatio > 0.38 && !p.offRoad && !p.pitting && !p.tireBlown) {
+      if (!p.drifting && rawSteer !== 0) {
+        p.drifting = true;
+        p.driftDir = rawSteer;
+        p.driftCharge = 0;
+        p.driftTier = 0;
+      }
+    } else if (p.drifting) {
+      if (p.driftTier >= 1) {
+        const boostDurs = [0, 0.78, 1.3, 1.9];
+        const boostMults = [1, phys.driftBoost * 0.96, phys.driftBoost * 1.06, phys.driftBoost * 1.16];
+        p.driftBoostTimer = boostDurs[p.driftTier];
+        p.driftBoostPower = boostMults[p.driftTier];
+        this.audio.playBoost(0.95 + p.driftTier * 0.16);
+      }
+      p.drifting = false;
+      p.driftDir = 0;
+      p.driftCharge = 0;
+      p.driftTier = 0;
+      p.latVel *= 0.65;
+    }
+
+    if (p.drifting) {
+      const intoCorner = rawSteer === p.driftDir;
+      const counterSteer = rawSteer === -p.driftDir;
+      p.driftCharge += dt * (intoCorner ? 1.45 : counterSteer ? 0.55 : 1.0);
+      p.driftTier = p.driftCharge >= 1.75 ? 3 : p.driftCharge >= 1.0 ? 2 : p.driftCharge >= 0.4 ? 1 : 0;
+      const targetAngle = p.driftDir * (intoCorner ? 0.72 : counterSteer ? 0.22 : 0.48);
+      p.driftAngle += (targetAngle - p.driftAngle) * Math.min(1, dt * 6.5);
+      const driftTurn = intoCorner ? p.driftDir * 0.92 : counterSteer ? p.driftDir * 0.08 : p.driftDir * 0.52;
+      p.latVel += (driftTurn * steerFactor - p.latVel) * Math.min(1, dt * 8.5);
+      p.x += p.latVel * dt;
+      p.steer = clamp(p.driftAngle, -1, 1);
+      p.speed = Math.max(2200, p.speed - phys.accel * 0.07 * dt);
+    } else {
+      p.driftAngle += (0 - p.driftAngle) * Math.min(1, dt * 12);
+      const baseLatGrip = p.oilSlipTimer > 0 ? 3.9 : p.offRoad ? 6.5 : 12.2;
+      const isCounter = curvedSteer !== 0 && Math.sign(curvedSteer) !== Math.sign(p.latVel) && Math.abs(p.latVel) > 0.25;
+      p.latVel += (curvedSteer * steerFactor - p.latVel) * Math.min(1, dt * (isCounter ? baseLatGrip * 1.35 : baseLatGrip));
+      p.x += p.latVel * dt;
+      p.steer += (curvedSteer - p.steer) * Math.min(1, dt * 14);
+    }
+
+    if (p.oilSlipTimer > 0) {
+      p.x += p.oilSlipDir * 0.48 * (p.oilSlipTimer / 0.68) * dt;
+      p.speed = Math.max(1800, p.speed - phys.accel * 0.13 * dt);
+    }
+    if (Math.abs(p.bumpVelX) > 0.01) {
+      p.x += p.bumpVelX * dt;
+      p.bumpVelX *= Math.pow(0.05, dt);
+    } else {
+      p.bumpVelX = 0;
+    }
+
+    const aeroDownforce = 1 - clamp((speedRatio - 0.65) * 0.14, 0, 0.08);
+    const centrifugal = (p.drifting ? 0.20 : 0.35) * (phys.gripMult || 1) * aeroDownforce * (p.oilSlipTimer > 0 ? 1.26 : 1.0) * this.difficulty.centrifugalMult * speedRatio * speedRatio * seg.curve;
+    p.x -= centrifugal * dt;
+
+    if (seg.pitPhase === 'lane' && !p.pitting) {
+      if (p.x < 1.20 && p.x > 1.04) { p.x = 1.04; if (p.latVel > 0) p.latVel *= -0.25; }
+      else if (p.x >= 1.20 && p.x < 1.34) { p.x = 1.34; if (p.latVel < 0) p.latVel *= -0.25; }
+    }
+    p.x = clamp(p.x, -2.0, seg.pitPhase ? 2.25 : 2.0);
+
+    const cornerLoad = clamp(p.steer * 0.65 + (p.driftAngle || 0) * 0.6 + seg.curve * 0.08 * speedRatio, -1.2, 1.2);
+    p.turnRoll += (cornerLoad - p.turnRoll) * Math.min(1, dt * 11);
+    p.visualSteer = p.drifting ? p.driftDir * 2 : Math.abs(p.turnRoll) < 0.16 ? 0 : Math.abs(p.turnRoll) < 0.56 ? Math.sign(p.turnRoll) : Math.sign(p.turnRoll) * 2;
+    p.accelPitch += ((p.braking ? -1.0 : p.nitroTimer > 0 ? 1.2 : input.up && p2Active ? 0.55 : 0) - p.accelPitch) * Math.min(1, dt * 9);
+
+    // Advance Z & count laps
+    const prevZ = p.z;
+    const dz = p.speed * dt;
+    p.z += dz;
+    p.totalDistance += dz;
+    if (p.z >= trackLen) {
+      p.z -= trackLen;
+      if (p2Active && prevZ > trackLen * 0.5) {
+        if (p.lapTime < p.bestLap) p.bestLap = p.lapTime;
+        if (p.lap >= this.track.config.laps) {
+          p.finished = true;
+          p.finishTime = p.totalTime;
+          this.audio.playLapFanfare(true);
+          triggerP2Banner('🏁 P2 TERMINOU!', '#facc15', 2.0);
+          if (this.player.finished) {
+            this.phase = 'finished';
+            this.buildFinalStandings();
+          } else if (this.splitFinishTimer < 0) {
+            this.splitFinishTimer = 4.0;
+          }
+        } else {
+          p.lap++;
+          p.lapTime = 0;
+          this.audio.playLapFanfare(false);
+          triggerP2Banner(p.lap === this.track.config.laps ? 'ÚLTIMA VOLTA!' : `VOLTA ${p.lap}/${this.track.config.laps}`, '#facc15', 1.4);
+        }
+      }
+    }
+
+    this.skyOffset2 += seg.curve * speedRatio * dt * 18;
+    this.hillOffset2 += seg.curve * speedRatio * dt * 42;
+
+    // P2 vs AI collisions
+    if (p2Active && !p.pitting) {
+      const p2CarZ = (p.z + CAMERA_DEPTH * CAMERA_HEIGHT * (180 / 170)) % trackLen;
+      for (const ai of this.aiCars) {
+        if (ai.eliminated || ai.pitting) continue;
+        let diffZ = ai.z - p2CarZ;
+        if (diffZ < -trackLen / 2) diffZ += trackLen;
+        if (diffZ > trackLen / 2) diffZ -= trackLen;
+        const dx = p.x - ai.offset;
+        if (Math.abs(diffZ) < 165 && Math.abs(dx) < 0.31) {
+          const pushDir = dx === 0 ? 1 : Math.sign(dx);
+          p.x = clamp(p.x + pushDir * 0.16, -1.95, 2.0);
+          ai.offset = clamp(ai.offset - pushDir * 0.16, -1.15, 2.0);
+          if (p.hitCooldown <= 0) {
+            p.speed = Math.max(1400, p.speed * 0.80);
+            ai.speed = Math.max(1600, ai.speed * 0.85);
+            p.bumpVelX += pushDir * 1.1;
+            ai.bumpVelX -= pushDir * 1.1;
+            p.health = Math.max(0, p.health - 10);
+            p.hitCooldown = 0.38;
+            this.audio.playCollision();
+          }
+          break;
+        }
+      }
+    }
+
+    if (!isFinite(p.x)) p.x = 0;
+    if (!isFinite(p.z)) p.z = 0;
+    if (!isFinite(p.speed)) p.speed = 0;
+  }
+
+  resolveP1P2Collision(isRacing) {
+    if (!isRacing || !this.player2) return;
+    const p1 = this.player;
+    const p2 = this.player2;
+    if (p1.pitting || p2.pitting) return;
+    const trackLen = this.track.trackLength;
+    const offZ = CAMERA_DEPTH * CAMERA_HEIGHT * (180 / 170);
+    const z1 = (p1.z + offZ) % trackLen;
+    const z2 = (p2.z + offZ) % trackLen;
+    let diffZ = z2 - z1;
+    if (diffZ < -trackLen / 2) diffZ += trackLen;
+    if (diffZ > trackLen / 2) diffZ -= trackLen;
+
+    const dx = p1.x - p2.x;
+    if (Math.abs(diffZ) < 165 && Math.abs(dx) < 0.31) {
+      const pushDir = dx === 0 ? -1 : Math.sign(dx);
+      const sep = (0.31 - Math.abs(dx)) * 0.55;
+      p1.x = clamp(p1.x + pushDir * sep, -1.95, 2.0);
+      p2.x = clamp(p2.x - pushDir * sep, -1.95, 2.0);
+      if (p1.hitCooldown <= 0 || p2.hitCooldown <= 0) {
+        p1.bumpVelX += pushDir * 1.15;
+        p2.bumpVelX -= pushDir * 1.15;
+        p1.speed = Math.max(1400, p1.speed * 0.88);
+        p2.speed = Math.max(1400, p2.speed * 0.88);
+        p1.hitCooldown = 0.35;
+        p2.hitCooldown = 0.35;
+        this.audio.playCollision();
+      }
+    }
+  }
+}

@@ -1,0 +1,10 @@
+# Local TLS private keys & Windows-only helper launcher
+certs/
+*.pem
+Jogar_TurboApex16.bat
+
+# Dependencies & Vercel local metadata
+node_modules/
+.vercel/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#090b14" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png" />
+  <title>TURBO APEX 16 — Arcade Racing</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <div id="game-shell">
+    <div id="viewport-frame">
+      <canvas id="game-canvas" width="640" height="360"></canvas>
+      <div id="crt-overlay" class="crt-active"></div>
+
+      <!-- Top-right quick utility bar during menus/race -->
+      <div id="quick-controls">
+        <span id="gamepad-status" class="chip-btn gamepad-chip hidden">🎮 CONTROLE</span>
+        <button id="btn-install-pwa" class="chip-btn install-chip" title="Instalar TURBO APEX 16 como App">⬇️ INSTALAR</button>
+        <button id="btn-mobile" class="chip-btn" title="Controles Mobile Touch">📱 MOBILE: OFF</button>
+        <button id="btn-audio" class="chip-btn" title="Alternar Áudio (M)">🔊 SOM: ON</button>
+        <button id="btn-crt" class="chip-btn" title="Filtro CRT (C)">📺 CRT: ON</button>
+      </div>
+
+      <!-- MOBILE TOUCH CONTROLS OVERLAY (visible during race when Mobile Mode is ON) -->
+      <div id="mobile-controls" class="mobile-controls hidden">
+        <button id="touch-pause" class="touch-pause-btn" aria-label="Pausar">⏸</button>
+
+        <!-- Left Thumb: Steering ◀ ▶ -->
+        <div class="touch-left-pad">
+          <button class="touch-btn touch-steer" data-action="left" aria-label="Esquerda">◀</button>
+          <button class="touch-btn touch-steer" data-action="right" aria-label="Direita">▶</button>
+        </div>
+
+        <!-- Right Thumb: Drift, Nitro, Brake, Gas (+ Manual Gears when Manual is selected) -->
+        <div class="touch-right-pad">
+          <div id="touch-gear-row" class="touch-gear-row hidden">
+            <button class="touch-btn touch-gear" data-action="shiftDown">M-</button>
+            <button class="touch-btn touch-gear" data-action="shiftUp">M+</button>
+          </div>
+          <div class="touch-action-row">
+            <button class="touch-btn touch-drift" data-action="drift">DRIFT</button>
+            <button class="touch-btn touch-nitro" data-action="nitro">NITRO</button>
+          </div>
+          <div class="touch-pedal-row">
+            <button class="touch-btn touch-brake" data-action="down">FREIO</button>
+            <button class="touch-btn touch-gas" data-action="up">ACELERAR</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Friendly Rotate-to-Landscape Prompt on Portrait Phones -->
+      <div id="rotate-overlay" class="rotate-overlay">
+        <div class="rotate-card">
+          <div class="rotate-ico">📱↻</div>
+          <h3>GIRE O CELULAR</h3>
+          <p>Jogue na horizontal (paisagem) para a melhor experiência 16-bit!</p>
+        </div>
+      </div>
+
+      <!-- TITLE SCREEN (Pixel Car Racer Garage Style — Organized 3-Zone Layout) -->
+      <div id="screen-title" class="overlay-screen pcr-home active">
+        <!-- Zone 1: Clean Top Bar -->
+        <div class="pcr-topbar">
+          <div class="pcr-brand">
+            <span class="pcr-tag">16-BIT</span>
+            <span class="pcr-logo">TURBO <b>APEX 16</b></span>
+          </div>
+          <div class="pcr-top-right">
+            <div class="pcr-cash-pill">💰 <span id="title-credits">500</span> CR</div>
+          </div>
+        </div>
+
+        <!-- Zone 2: Center Garage Showcase Stage -->
+        <div class="pcr-stage">
+          <div class="pcr-shop-lights">
+            <span></span><span></span><span></span>
+          </div>
+
+          <div class="pcr-car-showcase">
+            <div class="pcr-car-center">
+              <div id="pcr-car-canvas-wrap" class="pcr-car-wrap"></div>
+              <div class="pcr-car-floor-glow"></div>
+            </div>
+          </div>
+
+          <div class="pcr-car-meta">
+            <span id="pcr-car-name" class="pcr-car-name">BLAZE GT</span>
+            <span id="pcr-car-limit" class="car-speed-badge">LIMITE: 285 KM/H</span>
+            <span id="pcr-car-lvl" class="pcr-lvl-badge">STOCK</span>
+          </div>
+        </div>
+
+        <!-- Zone 3: Organized Action Menu (Main Row + Dedicated Multiplayer Row) -->
+        <div class="pcr-menu-stack">
+          <div class="pcr-bottom-dock cols-5">
+            <button id="btn-mode-championship" class="pcr-dock-btn dock-race">
+              <span class="dock-ico">🏆</span>
+              <span class="dock-txt">CAMPEONATO</span>
+            </button>
+            <button id="btn-mode-quick" class="pcr-dock-btn dock-quick">
+              <span class="dock-ico">🏁</span>
+              <span class="dock-txt">RÁPIDA</span>
+            </button>
+            <button id="btn-mode-elimination" class="pcr-dock-btn dock-elim">
+              <span class="dock-ico">🔥</span>
+              <span class="dock-txt">ELIMINAÇÃO</span>
+            </button>
+            <button id="btn-mode-drift" class="pcr-dock-btn dock-drift">
+              <span class="dock-ico">💨</span>
+              <span class="dock-txt">DRIFT</span>
+            </button>
+            <button id="btn-open-garage" class="pcr-dock-btn dock-garage">
+              <span class="dock-ico">🔧</span>
+              <span class="dock-txt">GARAGEM</span>
+            </button>
+          </div>
+
+          <div class="pcr-mp-row">
+            <button id="btn-mode-split" class="pcr-mp-btn mp-local">
+              <span>👥</span> <b>2P LOCAL</b> <small>Tela Dividida</small>
+            </button>
+            <button id="btn-mode-lan" class="pcr-mp-btn mp-lan">
+              <span>🌐</span> <b>REDE LAN</b> <small>Wi-Fi / Mesma Rede</small>
+            </button>
+          </div>
+
+          <div class="controls-legend pcr-legend">
+            <span><kbd>WASD</kbd>/<kbd>Setas</kbd> Dirigir</span>
+            <span><kbd>SHIFT</kbd> Drift</span>
+            <span><kbd>ESPAÇO</kbd> Nitro</span>
+            <span><kbd>Q</kbd>/<kbd>E</kbd> Marchas</span>
+            <span>🎮 Controle</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- CAR SELECT SCREEN -->
+      <div id="screen-car" class="overlay-screen">
+        <div class="screen-header">
+          <span class="step-tag" id="car-mode-label">CAMPEONATO</span>
+          <h2>ESCOLHA SEU CARRO</h2>
+        </div>
+
+        <div id="car-grid" class="card-grid cols-3"></div>
+
+        <!-- 2P Local Split-Screen Setup Bar (only visible in 2P Local mode) -->
+        <div id="split-setup-bar" class="pcr-setup-strip split-setup-bar hidden">
+          <div class="split-keys-info">
+            <span class="p1-tag">P1</span> <kbd>WASD</kbd> • <kbd>L-SHIFT</kbd> Drift • <kbd>ESPAÇO</kbd> Nitro (ou Controle 1)
+          </div>
+          <div class="split-keys-info">
+            <span class="p2-tag">P2</span> <kbd>SETAS</kbd> • <kbd>R-SHIFT</kbd> Drift • <kbd>R-CTRL/0</kbd> Nitro (ou Controle 2)
+          </div>
+          <div class="pcr-mini-group">
+            <span class="pcr-mini-label">CARRO P2:</span>
+            <button id="btn-p2-prev" class="diff-btn pcr-sm">◀</button>
+            <span id="p2-car-name" class="car-speed-badge" style="min-width:96px;text-align:center;">BLAZE GT</span>
+            <button id="btn-p2-next" class="diff-btn pcr-sm">▶</button>
+          </div>
+        </div>
+
+        <div class="screen-footer">
+          <button id="btn-car-back" class="retro-btn ghost">← VOLTAR</button>
+          <div style="display:flex;gap:10px;">
+            <button id="btn-car-garage" class="retro-btn secondary">🔧 GARAGEM</button>
+            <button id="btn-car-next" class="retro-btn primary">CONTINUAR →</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- GARAGE SCREEN (4 Tabs: Carros, Peças, Componentes, Pinturas) -->
+      <div id="screen-garage" class="overlay-screen">
+        <div class="garage-header">
+          <div>
+            <span class="step-tag">OFICINA PIXEL CAR RACER</span>
+            <h2>🔧 GARAGEM</h2>
+          </div>
+          <div class="credits-pill">💰 <span id="garage-credits">500</span> CR</div>
+        </div>
+
+        <div id="garage-section-tabs" class="garage-section-tabs">
+          <button class="gsec-tab active" data-tab="cars">🚗 CARROS</button>
+          <button class="gsec-tab" data-tab="parts">⚙️ PEÇAS</button>
+          <button class="gsec-tab" data-tab="components">🔩 COMPONENTES</button>
+          <button class="gsec-tab" data-tab="paints">🎨 PINTURAS</button>
+        </div>
+
+        <div class="garage-body">
+          <div class="garage-car-panel">
+            <div id="garage-car-preview" class="garage-preview-box"></div>
+            <div id="garage-car-name" class="card-title">BLAZE GT</div>
+            <span id="garage-car-limit" class="car-speed-badge">LIMITE: 285 KM/H</span>
+            <div id="garage-car-stats" class="garage-stats-list"></div>
+          </div>
+
+          <div id="garage-content" class="garage-content-pane"></div>
+        </div>
+
+        <!-- 2P Local Split-Screen Setup Bar (only visible in 2P Local mode) -->
+        <div id="split-setup-bar" class="pcr-setup-strip split-setup-bar hidden">
+          <div class="split-keys-info">
+            <span class="p1-tag">P1</span> <kbd>WASD</kbd> • <kbd>L-SHIFT</kbd> Drift • <kbd>ESPAÇO</kbd> Nitro (ou Controle 1)
+          </div>
+          <div class="split-keys-info">
+            <span class="p2-tag">P2</span> <kbd>SETAS</kbd> • <kbd>R-SHIFT</kbd> Drift • <kbd>R-CTRL/0</kbd> Nitro (ou Controle 2)
+          </div>
+          <div class="pcr-mini-group">
+            <span class="pcr-mini-label">CARRO P2:</span>
+            <button id="btn-p2-prev" class="diff-btn pcr-sm">◀</button>
+            <span id="p2-car-name" class="car-speed-badge" style="min-width:96px;text-align:center;">BLAZE GT</span>
+            <button id="btn-p2-next" class="diff-btn pcr-sm">▶</button>
+          </div>
+        </div>
+
+        <div class="screen-footer">
+          <button id="btn-garage-back" class="retro-btn ghost">← VOLTAR</button>
+          <span class="garage-tip" id="garage-tip">Personalize seu carro — tudo salvo automaticamente</span>
+        </div>
+      </div>
+
+      <!-- TRACK & PRE-RACE SETUP SCREEN (Quick Race & Championship Start) -->
+      <div id="screen-track" class="overlay-screen">
+        <div class="screen-header">
+          <span class="step-tag" id="prerace-mode-tag">CORRIDA RÁPIDA</span>
+          <h2 id="prerace-title">ESCOLHA A PISTA E A DIFICULDADE</h2>
+        </div>
+
+        <div id="track-grid" class="card-grid cols-3"></div>
+
+        <!-- Difficulty, Laps & Gearbox Selector right before starting the race! -->
+        <div class="pcr-setup-strip prerace-setup">
+          <div class="pcr-mini-group">
+            <span class="pcr-mini-label">DIF:</span>
+            <div class="diff-buttons" id="difficulty-buttons">
+              <button class="diff-btn pcr-sm" data-diff="0">FÁCIL</button>
+              <button class="diff-btn pcr-sm active" data-diff="1">MÉDIO</button>
+              <button class="diff-btn pcr-sm" data-diff="2">DIFÍCIL</button>
+            </div>
+          </div>
+          <div class="pcr-mini-group">
+            <span class="pcr-mini-label">VOLTAS:</span>
+            <div class="diff-buttons" id="laps-buttons">
+              <button class="diff-btn pcr-sm" data-laps="1">1</button>
+              <button class="diff-btn pcr-sm" data-laps="2">2</button>
+              <button class="diff-btn pcr-sm active" data-laps="3">3</button>
+              <button class="diff-btn pcr-sm" data-laps="5">5</button>
+              <button class="diff-btn pcr-sm" data-laps="7">7</button>
+            </div>
+          </div>
+          <div class="pcr-mini-group">
+            <span class="pcr-mini-label">CÂMBIO:</span>
+            <div class="diff-buttons" id="gearbox-buttons">
+              <button class="diff-btn pcr-sm active" data-gearbox="auto">AUTO</button>
+              <button class="diff-btn pcr-sm" data-gearbox="manual">MANUAL</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2P Local Split-Screen Setup Bar (only visible in 2P Local mode) -->
+        <div id="split-setup-bar" class="pcr-setup-strip split-setup-bar hidden">
+          <div class="split-keys-info">
+            <span class="p1-tag">P1</span> <kbd>WASD</kbd> • <kbd>L-SHIFT</kbd> Drift • <kbd>ESPAÇO</kbd> Nitro (ou Controle 1)
+          </div>
+          <div class="split-keys-info">
+            <span class="p2-tag">P2</span> <kbd>SETAS</kbd> • <kbd>R-SHIFT</kbd> Drift • <kbd>R-CTRL/0</kbd> Nitro (ou Controle 2)
+          </div>
+          <div class="pcr-mini-group">
+            <span class="pcr-mini-label">CARRO P2:</span>
+            <button id="btn-p2-prev" class="diff-btn pcr-sm">◀</button>
+            <span id="p2-car-name" class="car-speed-badge" style="min-width:96px;text-align:center;">BLAZE GT</span>
+            <button id="btn-p2-next" class="diff-btn pcr-sm">▶</button>
+          </div>
+        </div>
+
+        <div class="screen-footer">
+          <button id="btn-track-back" class="retro-btn ghost">← VOLTAR</button>
+          <div style="display:flex;gap:10px;align-items:center;">
+            <span id="prerace-car-chip" class="car-speed-badge">BLAZE GT • 285 KM/H</span>
+            <button id="btn-track-start" class="retro-btn primary">🏁 LARGAR!</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- LAN MULTIPLAYER LOBBY SCREEN -->
+      <div id="screen-lan" class="overlay-screen">
+        <div class="garage-header">
+          <div>
+            <span class="step-tag">MULTIPLAYER NA MESMA REDE WI-FI / LAN</span>
+            <h2>🌐 REDE LOCAL (LAN)</h2>
+          </div>
+          <button id="lan-url-chip" class="credits-pill lan-url-btn" title="Clique para copiar o endereço">🔗 CARREGANDO IP...</button>
+        </div>
+
+        <div id="lan-status-msg" class="lan-status-msg hidden"></div>
+
+        <!-- View 1: Create or Join a LAN Room -->
+        <div id="lan-connect-view" class="lan-panel-grid">
+          <div class="lan-box">
+            <h3>SEU PERFIL & CRIAR SALA</h3>
+            <label class="lan-label">SEU NOME NA PISTA:</label>
+            <input id="lan-player-name" class="lan-input" type="text" maxlength="14" value="PILOTO" placeholder="SEU NOME" />
+            <div class="lan-car-info">Carro atual: <b id="lan-my-car">BLAZE GT</b></div>
+            <button id="btn-lan-create" class="retro-btn primary" style="width:100%;">➕ CRIAR SALA LAN</button>
+            <div class="lan-divider">OU ENTRAR POR CÓDIGO</div>
+            <div class="lan-join-row">
+              <input id="lan-code-input" class="lan-input code-in" type="text" maxlength="4" placeholder="ABCD" />
+              <button id="btn-lan-join" class="retro-btn secondary">ENTRAR</button>
+            </div>
+          </div>
+
+          <div class="lan-box">
+            <div class="lan-box-head">
+              <h3>SALAS ABERTAS NA REDE</h3>
+              <button id="btn-lan-refresh" class="diff-btn pcr-sm">↻ ATUALIZAR</button>
+            </div>
+            <div id="lan-open-rooms" class="lan-rooms-list">
+              <div class="lan-empty">Nenhuma sala aberta ainda. Crie uma ou atualize!</div>
+            </div>
+            <div class="lan-hint">Outros PCs ou celulares na mesma rede Wi-Fi só precisam abrir o endereço azul no topo!</div>
+          </div>
+        </div>
+
+        <!-- View 2: Inside an Active LAN Room -->
+        <div id="lan-room-view" class="lan-panel-grid hidden">
+          <div class="lan-box">
+            <div class="lan-box-head">
+              <h3>SALA <span id="lan-room-code" class="lan-code-badge">----</span></h3>
+              <span id="lan-player-count" class="car-speed-badge">1/4 JOGADORES</span>
+            </div>
+            <div id="lan-players-list" class="lan-players-list"></div>
+          </div>
+
+          <div class="lan-box">
+            <h3>CONFIGURAÇÃO DA CORRIDA</h3>
+            <div class="lan-setting-row">
+              <span>PISTA:</span>
+              <select id="lan-track-select" class="lan-select"></select>
+            </div>
+            <div class="lan-setting-row">
+              <span>VOLTAS:</span>
+              <select id="lan-laps-select" class="lan-select">
+                <option value="1">1 Volta</option>
+                <option value="2">2 Voltas</option>
+                <option value="3" selected>3 Voltas</option>
+                <option value="5">5 Voltas</option>
+                <option value="7">7 Voltas</option>
+              </select>
+            </div>
+            <div class="lan-setting-row">
+              <span>DIFICULDADE IA:</span>
+              <select id="lan-diff-select" class="lan-select">
+                <option value="0">Fácil</option>
+                <option value="1" selected>Médio</option>
+                <option value="2">Difícil</option>
+              </select>
+            </div>
+            <div id="lan-guest-wait" class="lan-wait-msg hidden">⏳ Aguardando o HOST iniciar a corrida...</div>
+            <div class="lan-room-actions">
+              <button id="btn-lan-start" class="retro-btn primary" style="flex:1;">🏁 INICIAR CORRIDA LAN!</button>
+              <button id="btn-lan-leave" class="retro-btn ghost">SAIR</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="screen-footer">
+          <button id="btn-lan-back" class="retro-btn ghost">← VOLTAR AO MENU</button>
+          <span class="garage-tip">Dica: Você também pode abrir 2 abas neste navegador para testar!</span>
+        </div>
+      </div>
+
+      <!-- PWA EASY INSTALL MODAL -->
+      <div id="screen-install-help" class="overlay-screen modal-dim">
+        <div class="modal-box">
+          <h2>⬇️ INSTALAR TURBO APEX 16</h2>
+          <p id="install-help-text" style="font-size:11.5px;color:#cbd5e1;line-height:1.5;text-align:left;"></p>
+          <div class="modal-actions">
+            <a id="btn-download-pc-app" href="/api/download-launcher" download="Jogar_TurboApex16.bat" class="retro-btn primary" style="text-decoration:none;text-align:center;">💻 BAIXAR APP PARA PC (1 CLIQUE)</a>
+            <button id="btn-copy-mobile-link" class="retro-btn secondary">📱 COPIAR LINK PARA CELULAR</button>
+            <button id="btn-install-help-close" class="retro-btn ghost">FECHAR</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- PAUSE OVERLAY -->
+      <div id="screen-pause" class="overlay-screen modal-dim">
+        <div class="modal-box">
+          <h2>JOGO PAUSADO</h2>
+          <div class="modal-actions">
+            <button id="btn-resume" class="retro-btn primary">▶ CONTINUAR</button>
+            <button id="btn-restart" class="retro-btn secondary">↻ REINICIAR PISTA</button>
+            <button id="btn-quit" class="retro-btn ghost">🏠 MENU PRINCIPAL</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- RACE RESULTS OVERLAY -->
+      <div id="screen-results" class="overlay-screen modal-dim">
+        <div class="modal-box wide">
+          <div class="step-tag" id="res-track-name">SUNSET COAST</div>
+          <h2 id="res-headline">1º LUGAR!</h2>
+          <div class="result-stats" id="res-stats"></div>
+          <div id="res-standings-wrap" class="standings-wrap hidden">
+            <h3>CLASSIFICAÇÃO DO CAMPEONATO</h3>
+            <div id="res-standings" class="standings-list"></div>
+          </div>
+          <div class="modal-actions row">
+            <button id="btn-res-retry" class="retro-btn secondary">↻ CORRER DE NOVO</button>
+            <button id="btn-res-garage" class="retro-btn ghost">🔧 GARAGEM</button>
+            <button id="btn-res-next" class="retro-btn primary">PRÓXIMA PISTA →</button>
+            <button id="btn-res-menu" class="retro-btn ghost">🏠 MENU</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
