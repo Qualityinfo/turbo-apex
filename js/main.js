@@ -196,6 +196,7 @@ class TurboApexApp {
           sponsorId: saved.sponsorSigned ? (saved.sponsorId || CAREER_SPONSORS[0].id) : null,
           sponsorSigned: !!saved.sponsorSigned,
           sponsorGoalsMet: Number(saved.sponsorGoalsMet) || 0,
+          carChosen: !!saved.carChosen,
           pilot: { ...defaultPilot, ...(saved.pilot || {}) },
           xp: Number(saved.xp) || 0,
           level: Math.max(1, Number(saved.level) || 1),
@@ -217,6 +218,7 @@ class TurboApexApp {
       sponsorId: null,
       sponsorSigned: false,
       sponsorGoalsMet: 0,
+      carChosen: false,
       pilot: defaultPilot,
       xp: 0,
       level: 1,
@@ -825,6 +827,8 @@ class TurboApexApp {
       this.openCareerScreen();
       if (!this.career.pilot?.created) {
         this.openPilotCreator();
+      } else if (!this.career.carChosen) {
+        this.openCareerCarSelect();
       }
     });
 
@@ -958,12 +962,23 @@ class TurboApexApp {
     });
 
     // Car select
-    document.getElementById('btn-car-back').addEventListener('click', () => this.showScreen('title'));
+    document.getElementById('btn-car-back').addEventListener('click', () => {
+      if (this.mode === 'career') {
+        this.openCareerScreen();
+      } else {
+        this.showScreen('title');
+      }
+    });
     document.getElementById('btn-car-garage').addEventListener('click', () => {
       this.openGarage('car', this.selectedCarIdx);
     });
     document.getElementById('btn-car-next').addEventListener('click', () => {
-      if (this.mode === 'championship') {
+      if (this.mode === 'career') {
+        this.career.carChosen = true;
+        this.saveCareer();
+        this.renderTitleShowcase();
+        this.openCareerScreen();
+      } else if (this.mode === 'championship') {
         this.startChampionship();
       } else {
         this.renderTrackCards();
@@ -1655,6 +1670,7 @@ class TurboApexApp {
     });
 
     document.getElementById('btn-pilot-save')?.addEventListener('click', () => {
+      const wasCreated = !!this.career.pilot?.created;
       const nameInput = document.getElementById('pilot-name-input');
       const cleanName = (nameInput?.value || 'PILOTO').replace(/[<>&"'`]/g, '').trim().slice(0, 14).toUpperCase() || 'PILOTO';
       this.career.pilot = {
@@ -1664,12 +1680,26 @@ class TurboApexApp {
       };
       this.saveCareer();
       document.getElementById('screen-pilot-creator')?.classList.remove('active');
-      this.openCareerScreen();
+      if (!wasCreated || !this.career.carChosen) {
+        this.openCareerCarSelect();
+      } else {
+        this.openCareerScreen();
+      }
     });
 
     document.getElementById('btn-pilot-cancel')?.addEventListener('click', () => {
       document.getElementById('screen-pilot-creator')?.classList.remove('active');
     });
+  }
+
+  openCareerCarSelect() {
+    this.mode = 'career';
+    const lbl = document.getElementById('car-mode-label');
+    if (lbl) lbl.textContent = 'CARREIRA • ESCOLHA SEU CARRO INICIAL';
+    const nextBtn = document.getElementById('btn-car-next');
+    if (nextBtn) nextBtn.textContent = '✅ CONFIRMAR CARRO →';
+    this.renderCarCards();
+    this.showScreen('car');
   }
 
   openPilotCreator() {
