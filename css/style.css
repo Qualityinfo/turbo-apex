@@ -1885,6 +1885,126 @@ kbd {
   box-shadow: 0 0 0 2px #00e5ff;
 }
 
+/* ===== 16-BIT CAREER BOSS DIALOGUE CUTSCENE ===== */
+.dialogue-modal {
+  gap: 10px !important;
+  border-color: #ffcc00 !important;
+}
+
+.dialogue-topbar {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.dialogue-faceoff {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  gap: 12px;
+  padding: 6px 8px;
+}
+
+.dlg-fighter {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  transition: transform 0.18s ease, opacity 0.18s ease;
+}
+
+.dlg-fighter.dimmed {
+  opacity: 0.48;
+  transform: scale(0.92);
+}
+
+.dlg-fighter.speaking {
+  opacity: 1;
+  transform: scale(1.06);
+}
+
+.dlg-avatar {
+  width: 84px;
+  height: 84px;
+  border-radius: 8px;
+  background: #0b132b;
+  overflow: hidden;
+  border: 2.5px solid #475d99;
+}
+
+.dlg-avatar.player-av {
+  border-color: #00e5ff;
+  box-shadow: 0 0 14px rgba(0, 229, 255, 0.28);
+}
+
+.dlg-avatar.rival-av {
+  border-color: #ff3b6b;
+  box-shadow: 0 0 14px rgba(255, 59, 107, 0.28);
+}
+
+.dlg-avatar canvas {
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  display: block;
+}
+
+.dlg-name {
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.8px;
+}
+
+.dlg-name.player-nm {
+  color: #00e5ff;
+}
+
+.dlg-name.rival-nm {
+  color: #ffcc00;
+}
+
+.dlg-vs-badge {
+  font-size: 20px;
+  font-weight: 900;
+  font-style: italic;
+  color: #ffcc00;
+  text-shadow: 0 3px 0 #7a1432;
+  padding: 4px 12px;
+  border-radius: 6px;
+  background: rgba(255, 59, 107, 0.18);
+  border: 1.5px solid #ff3b6b;
+}
+
+.dialogue-box {
+  width: 100%;
+  min-height: 76px;
+  background: rgba(6, 11, 26, 0.94);
+  border: 2px solid #38bdf8;
+  border-radius: 6px;
+  padding: 10px 14px;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.dlg-speaker {
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.8px;
+  color: #ffcc00;
+}
+
+.dlg-text {
+  font-size: 13px;
+  line-height: 1.45;
+  color: #f8fafc;
+  font-weight: 700;
+}
+
 .pcr-legend {
   padding: 4px 12px !important;
   font-size: 10px !important;

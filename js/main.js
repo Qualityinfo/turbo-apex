@@ -673,6 +673,7 @@ class TurboApexApp {
     document.getElementById('btn-edit-pilot')?.addEventListener('click', () => this.openPilotCreator());
     document.getElementById('btn-open-pilot-card')?.addEventListener('click', () => this.openPilotCreator());
     this.bindPilotCreatorUI();
+    this.bindDialogueUI();
 
     document.getElementById('btn-career-back')?.addEventListener('click', () => this.showScreen('title'));
     document.getElementById('btn-career-garage')?.addEventListener('click', () => {
@@ -789,7 +790,7 @@ class TurboApexApp {
         return;
       }
       if (this.mode === 'career') {
-        this.startCareerEvent(this.selectedCareerIdx);
+        this.startCareerEvent(this.selectedCareerIdx, true);
         return;
       }
       const idx = this.mode === 'championship' ? this.championshipRound : this.selectedTrackIdx;
@@ -806,7 +807,7 @@ class TurboApexApp {
         return;
       }
       if (this.mode === 'career') {
-        this.startCareerEvent(this.selectedCareerIdx);
+        this.startCareerEvent(this.selectedCareerIdx, true);
         return;
       }
       const idx = this.mode === 'championship' ? this.championshipRound : this.selectedTrackIdx;
@@ -848,6 +849,11 @@ class TurboApexApp {
   bindKeyboard() {
     window.addEventListener('keydown', (e) => {
       if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA')) {
+        return;
+      }
+      if (this._dialogueActive && (e.code === 'Space' || e.code === 'Enter') && !e.repeat) {
+        e.preventDefault();
+        this.advanceDialogue();
         return;
       }
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
@@ -1550,12 +1556,150 @@ class TurboApexApp {
     this.showScreen('career');
   }
 
-  startCareerEvent(chapterIdx) {
+  bindDialogueUI() {
+    this._dialogueActive = false;
+    this._dialogueLines = [];
+    this._dialogueIdx = 0;
+    this._dialogueOnDone = null;
+    this._typeTimer = null;
+    this._typeFullText = '';
+
+    document.getElementById('btn-dlg-next')?.addEventListener('click', () => this.advanceDialogue());
+    document.getElementById('btn-dlg-skip')?.addEventListener('click', () => this.finishDialogue());
+  }
+
+  openCareerDialogue(ev, phase, onDone) {
+    const modal = document.getElementById('screen-dialogue');
+    if (!modal) {
+      if (onDone) onDone();
+      return;
+    }
+    const pilot = this.career.pilot || { name: 'PILOTO', style: 'helmet', suitColor: '#ef4444', visorColor: '#00e5ff' };
+    const pilotName = pilot.name || 'PILOTO';
+
+    document.getElementById('dlg-chapter-tag').textContent = `CAPÍTULO ${ev.chapter} • ${ev.title}`;
+    document.getElementById('dlg-player-name').textContent = pilotName;
+    document.getElementById('dlg-rival-name').textContent = ev.rivalName;
+
+    const pAv = document.getElementById('dlg-player-avatar');
+    const rAv = document.getElementById('dlg-rival-avatar');
+    if (pAv) { pAv.innerHTML = ''; pAv.appendChild(createDriverPortrait(pilot)); }
+    if (rAv) { rAv.innerHTML = ''; rAv.appendChild(createDriverPortrait(ev.rivalAvatar || {})); }
+
+    const centerBadge = document.getElementById('dlg-center-badge');
+    if (centerBadge) {
+      centerBadge.textContent = phase === 'pre' ? 'VS' : phase === 'win' ? '🏆 VITÓRIA' : '💀 DERROTA';
+      centerBadge.style.color = phase === 'win' ? '#32ff7e' : phase === 'lose' ? '#ff3b6b' : '#ffcc00';
+    }
+
+    if (phase === 'pre') {
+      this._dialogueLines = [
+        { side: 'right', speaker: `👑 ${ev.rivalName}:`, text: ev.rivalQuote, btn: 'RESPONDER →' },
+        { side: 'left', speaker: `🧑‍🚀 ${pilotName}:`, text: ev.playerReply || 'Vamos resolver isso no asfalto!', btn: '🏁 LARGAR AGORA!' },
+      ];
+    } else if (phase === 'win') {
+      this._dialogueLines = [
+        { side: 'right', speaker: `👑 ${ev.rivalName}:`, text: ev.rivalWinLine || 'Você venceu... parabéns!', btn: '📊 VER RESULTADOS →' },
+      ];
+    } else {
+      this._dialogueLines = [
+        { side: 'right', speaker: `👑 ${ev.rivalName}:`, text: ev.rivalLoseLine || 'Ainda não foi dessa vez!', btn: '📊 VER RESULTADOS →' },
+      ];
+    }
+
+    this._dialogueIdx = 0;
+    this._dialogueOnDone = onDone;
+    this._dialogueActive = true;
+    modal.classList.add('active');
+    this.renderDialogueStep();
+  }
+
+  renderDialogueStep() {
+    const line = this._dialogueLines[this._dialogueIdx];
+    if (!line) {
+      this.finishDialogue();
+      return;
+    }
+    const leftEl = document.getElementById('dlg-left-fighter');
+    const rightEl = document.getElementById('dlg-right-fighter');
+    if (leftEl && rightEl) {
+      leftEl.classList.toggle('speaking', line.side === 'left');
+      leftEl.classList.toggle('dimmed', line.side !== 'left');
+      rightEl.classList.toggle('speaking', line.side === 'right');
+      rightEl.classList.toggle('dimmed', line.side !== 'right');
+    }
+
+    const spEl = document.getElementById('dlg-speaker');
+    const txtEl = document.getElementById('dlg-text');
+    const btnEl = document.getElementById('btn-dlg-next');
+    if (spEl) {
+      spEl.textContent = line.speaker;
+      spEl.style.color = line.side === 'left' ? '#00e5ff' : '#ffcc00';
+    }
+    if (btnEl) btnEl.textContent = line.btn || 'CONTINUAR →';
+
+    if (this._typeTimer) clearInterval(this._typeTimer);
+    this._typeFullText = `"${line.text}"`;
+    if (txtEl) {
+      txtEl.textContent = '';
+      let idx = 0;
+      this._typeTimer = setInterval(() => {
+        idx += 2;
+        txtEl.textContent = this._typeFullText.slice(0, idx);
+        if (idx >= this._typeFullText.length) {
+          clearInterval(this._typeTimer);
+          this._typeTimer = null;
+        }
+      }, 18);
+    }
+  }
+
+  advanceDialogue() {
+    if (!this._dialogueActive) return;
+    // If typewriter is still typing, complete the line immediately on first tap/Space
+    if (this._typeTimer) {
+      clearInterval(this._typeTimer);
+      this._typeTimer = null;
+      const txtEl = document.getElementById('dlg-text');
+      if (txtEl) txtEl.textContent = this._typeFullText;
+      return;
+    }
+    this._dialogueIdx++;
+    if (this._dialogueIdx >= this._dialogueLines.length) {
+      this.finishDialogue();
+    } else {
+      this.renderDialogueStep();
+    }
+  }
+
+  finishDialogue() {
+    if (this._typeTimer) {
+      clearInterval(this._typeTimer);
+      this._typeTimer = null;
+    }
+    this._dialogueActive = false;
+    document.getElementById('screen-dialogue')?.classList.remove('active');
+    const cb = this._dialogueOnDone;
+    this._dialogueOnDone = null;
+    if (cb) cb();
+  }
+
+  startCareerEvent(chapterIdx, skipIntro = false) {
     const ev = CAREER_EVENTS[chapterIdx];
     if (!ev || chapterIdx > this.career.unlockedChapter) return;
     this.audio.init();
     this.mode = 'career';
     this.selectedCareerIdx = chapterIdx;
+    if (!skipIntro) {
+      this.openCareerDialogue(ev, 'pre', () => this.launchCareerRace(chapterIdx));
+    } else {
+      this.launchCareerRace(chapterIdx);
+    }
+  }
+
+  launchCareerRace(chapterIdx) {
+    const ev = CAREER_EVENTS[chapterIdx];
+    if (!ev) return;
     const track = TRACKS[ev.trackIdx] || TRACKS[0];
     const baseCar = CARS[this.selectedCarIdx] || CARS[0];
     const baseCfgCar = this.getConfiguredCar(baseCar);
@@ -1969,7 +2113,8 @@ class TurboApexApp {
 
       document.getElementById('res-standings-wrap').classList.add('hidden');
       document.getElementById('btn-res-next').textContent = passed ? '👑 MAPA DA CARREIRA →' : '👑 VOLTAR À CARREIRA';
-      this.showScreen('results');
+      // Show 16-bit Boss Post-Race reaction dialogue before revealing Results!
+      this.openCareerDialogue(ev, passed ? 'win' : 'lose', () => this.showScreen('results'));
       return;
     }
 
