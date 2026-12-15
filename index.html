@@ -284,8 +284,11 @@
               <h2 style="font-size:15px;">👑 <span id="career-pilot-name">PILOTO</span> — <span id="career-rank-label" style="color:#ffcc00">NOVATO</span></h2>
             </div>
           </div>
-          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end;">
+          <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;justify-content:flex-end;">
             <button id="btn-career-legend" class="diff-btn pcr-sm legend-toggle-btn hidden" title="Alternar Temporada 2 (Modo Lenda 2× CR)">🔥 LENDA: OFF</button>
+            <button id="btn-open-hub" class="diff-btn pcr-sm" style="border-color:#facc15;color:#facc15;">🏆 TABELA</button>
+            <button id="btn-open-inbox" class="diff-btn pcr-sm" style="border-color:#c084fc;color:#c084fc;">📩 PADDOCK <span id="inbox-unread-badge" class="inbox-badge hidden">0</span></button>
+            <button id="btn-repair-car" class="diff-btn pcr-sm" style="border-color:#32ff7e;color:#32ff7e;" title="Condição do Carro Fixo — clique para revisar">🛠️ 100%</button>
             <button id="btn-open-perks" class="diff-btn pcr-sm" style="border-color:#32ff7e;color:#32ff7e;">📈 PERKS <span id="career-lv-chip">NV.1</span></button>
             <button id="btn-edit-pilot" class="diff-btn pcr-sm" style="border-color:#00e5ff;color:#00e5ff;">✏️ PILOTO</button>
             <div class="credits-pill" style="border-color:#ffcc00;color:#ffcc00;">⭐ <span id="career-stars-total">0</span>/54</div>
@@ -313,6 +316,10 @@
             <span class="p1-tag" style="background:#ffcc00;color:#111;">RIVAL CHEFE</span>
             <b id="career-rival-name">KAI "DRIFTER"</b>
             <span id="career-rival-quote" style="color:#cbd5e1;font-style:italic;">"Mostre que você sabe segurar o volante!"</span>
+          </div>
+          <div class="career-extras-row">
+            <span id="career-flash-chip" class="career-extra-chip flash-chip">⚡ DESAFIO: 0 colisões (+300 CR)</span>
+            <span id="career-nemesis-chip" class="career-extra-chip nemesis-chip hidden">🔥 NÊMESIS: —</span>
           </div>
         </div>
 
@@ -489,6 +496,35 @@
           <div class="modal-actions row">
             <button id="btn-pilot-save" class="retro-btn primary">✅ SALVAR PILOTO</button>
             <button id="btn-pilot-cancel" class="retro-btn ghost">CANCELAR</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- CAREER LEAGUE STANDINGS & TROPHY ROOM HUB MODAL -->
+      <div id="screen-career-hub" class="overlay-screen modal-dim">
+        <div class="modal-box wide hub-modal-box">
+          <div class="dialogue-topbar">
+            <span class="step-tag">CARREIRA • CLASSIFICAÇÃO & HALL DA FAMA</span>
+            <div class="hub-tabs" id="career-hub-tabs">
+              <button class="diff-btn pcr-sm active" data-hub="standings">🏆 TABELA DA LIGA</button>
+              <button class="diff-btn pcr-sm" data-hub="trophies">🏛️ SALA DE TROFÉUS</button>
+            </div>
+          </div>
+          <div id="career-hub-content" class="hub-content"></div>
+          <div class="modal-actions">
+            <button id="btn-hub-close" class="retro-btn primary">FECHAR</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- CAREER PADDOCK INBOX MESSAGES MODAL -->
+      <div id="screen-paddock-inbox" class="overlay-screen modal-dim">
+        <div class="modal-box wide hub-modal-box">
+          <div class="step-tag">📩 CAIXA DE MENSAGENS DO PADDOCK • EQUIPE, PATROCINADOR & RIVAIS</div>
+          <h2>📩 MENSAGENS DO PADDOCK</h2>
+          <div id="paddock-inbox-list" class="paddock-inbox-list"></div>
+          <div class="modal-actions">
+            <button id="btn-inbox-close" class="retro-btn primary">FECHAR</button>
           </div>
         </div>
       </div>

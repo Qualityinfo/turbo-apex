@@ -1085,3 +1085,61 @@ export const CAREER_SPONSORS = [
     check: (tel, pos) => (tel.maxKmh || 0) >= 240 && pos <= 3,
   },
 ];
+
+export const CAREER_FLASH_CHALLENGES = [
+  {
+    id: 'clean_run',
+    title: 'PILOTAGEM CIRÚRGICA',
+    desc: 'Termine sem nenhuma colisão (0 batidas)',
+    bonusCr: 300,
+    bonusXp: 60,
+    check: (tel) => (tel.collisions || 0) === 0,
+  },
+  {
+    id: 'speed_demon',
+    title: 'VELOCIDADE MÁXIMA',
+    desc: 'Atinja 260+ km/h durante a prova',
+    bonusCr: 300,
+    bonusXp: 60,
+    check: (tel) => (tel.maxKmh || 0) >= 260,
+  },
+  {
+    id: 'overtake_king',
+    title: 'CAÇADOR DE POSIÇÕES',
+    desc: 'Realize 4 ou mais ultrapassagens',
+    bonusCr: 300,
+    bonusXp: 60,
+    check: (tel) => (tel.overtakes || 0) >= 4,
+  },
+  {
+    id: 'drift_style',
+    title: 'SHOW DE TRAÇADO',
+    desc: 'Acumule 3s+ em Drift ou 2+ Trocas Perfeitas',
+    bonusCr: 300,
+    bonusXp: 60,
+    check: (tel) => (tel.driftTime || 0) >= 3.0 || (tel.perfectShifts || 0) >= 2,
+  },
+  {
+    id: 'pit_master',
+    title: 'ESTRATÉGIA DE BOX',
+    desc: 'Faça pelo menos 1 Pit-Stop na prova',
+    bonusCr: 320,
+    bonusXp: 65,
+    check: (tel) => (tel.pitStops || 0) >= 1,
+  },
+  {
+    id: 'podium_clean',
+    title: 'RITMO DE CAMPEÃO',
+    desc: 'Termine no Top 2 com no máximo 1 colisão',
+    bonusCr: 320,
+    bonusXp: 65,
+    check: (tel, pos) => pos <= 2 && (tel.collisions || 0) <= 1,
+  },
+];
+
+export const CAREER_TROPHIES = [
+  { id: 'league_street', icon: '🥉', name: 'TAÇA LIGA DE RUA', desc: 'Vença a Final da Liga de Rua (Cap. 6)', reqChapterId: 'ch6' },
+  { id: 'league_pro', icon: '🥈', name: 'TAÇA LIGA PRO', desc: 'Vença a Final da Liga Pro (Cap. 12)', reqChapterId: 'ch12' },
+  { id: 'league_apex', icon: '🥇', name: 'TAÇA LIGA APEX', desc: 'Derrote Rex na Final Suprema (Cap. 18)', reqChapterId: 'ch18' },
+  { id: 'legend_crown', icon: '🔥', name: 'COROA MODO LENDA', desc: 'Conclua todos os 18 Capítulos no Modo Lenda', reqLegendAll: true },
+];

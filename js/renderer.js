@@ -460,19 +460,21 @@ export class GameRenderer {
           this.drawClippedSprite(ctx, img, spriteX - destW / 2, sy - destH, destW, destH, seg.clip);
         }
 
-        // Floating 16-bit Name Tag above remote LAN friends OR Time Attack Ghost Car!
-        if ((car.isRemote || car.isGhost) && destW > 14 && destW < 360 && sy - destH > 8 && sy < seg.clip) {
+        // Floating 16-bit Name Tag above remote LAN friends, Time Attack Ghost Car, OR Career Nemesis!
+        if ((car.isRemote || car.isGhost || car.isNemesis) && destW > 14 && destW < 360 && sy - destH > 8 && sy < seg.clip) {
           const tagY = Math.round(sy - destH - 6);
-          const tagLabel = car.isGhost ? '👻 FANTASMA' : (car.name || 'LAN');
+          const tagLabel = car.isGhost ? '👻 FANTASMA' : car.isNemesis ? '🔥 NÊMESIS' : (car.name || 'LAN');
+          const borderCol = car.isGhost ? '#38bdf8' : car.isNemesis ? '#ff3b6b' : '#00e5ff';
+          const textCol = car.isGhost ? '#a8f4ff' : car.isNemesis ? '#ffd166' : '#00e5ff';
           ctx.font = 'bold 9px monospace';
           ctx.textAlign = 'center';
           const tw = Math.max(38, tagLabel.length * 6 + 8);
-          ctx.fillStyle = 'rgba(6, 18, 36, 0.84)';
+          ctx.fillStyle = 'rgba(6, 18, 36, 0.86)';
           ctx.fillRect(Math.round(spriteX - tw / 2), tagY - 10, tw, 12);
-          ctx.strokeStyle = car.isGhost ? '#38bdf8' : '#00e5ff';
+          ctx.strokeStyle = borderCol;
           ctx.lineWidth = 1;
           ctx.strokeRect(Math.round(spriteX - tw / 2), tagY - 10, tw, 12);
-          ctx.fillStyle = car.isGhost ? '#a8f4ff' : '#00e5ff';
+          ctx.fillStyle = textCol;
           ctx.fillText(tagLabel, Math.round(spriteX), tagY - 1);
           ctx.textAlign = 'left';
         }

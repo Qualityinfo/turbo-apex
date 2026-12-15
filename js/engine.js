@@ -337,12 +337,15 @@ export class RaceEngine {
       const driver = isDuel ? AI_DRIVERS[AI_DRIVERS.length - 1] : AI_DRIVERS[i];
       const gridRank = isDuel ? 1 : TOTAL_AI_CARS - i;
       const startZ = (gridRank * 2.6 + 2.6) * SEGMENT_LENGTH;
-      const baseAiSpeed = (10350 + driver.skill * 2150) * difficulty.aiSpeedMult * limitScale * upgradeScale * legendBoost;
+      const aiName = isDuel && extraOpts?.bossName ? extraOpts.bossName : driver.name;
+      const isNemesis = !!(extraOpts && extraOpts.nemesisName && aiName === extraOpts.nemesisName);
+      const baseAiSpeed = (10350 + driver.skill * 2150) * difficulty.aiSpeedMult * limitScale * upgradeScale * legendBoost * (isNemesis ? 1.015 : 1.0);
       this.aiCars.push({
         id: i,
-        name: isDuel && extraOpts?.bossName ? extraOpts.bossName : driver.name,
+        name: aiName,
+        isNemesis,
         skill: driver.skill,
-        aggression: driver.aggression,
+        aggression: isNemesis ? Math.min(1, driver.aggression + 0.15) : driver.aggression,
         cornering: driver.cornering,
         errorRate: driver.errorRate,
         offset: lanes[i % 3],
@@ -1716,6 +1719,7 @@ export class RaceEngine {
               p.slipstream = 0;
               p.slipstreamActive = false;
               p.telemetry.collisions++;
+              p.telemetry.lastCollidedRival = ai.name;
               // Only very heavy impacts leak a dynamic oil slick onto the asphalt & trigger Yellow Flag!
               if (severity > 0.62) {
                 this.triggerYellowFlag(playerCarZ);

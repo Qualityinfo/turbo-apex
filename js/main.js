@@ -21,6 +21,8 @@ import {
   CAREER_SPONSORS,
   CAREER_PERKS,
   CAREER_NEWS,
+  CAREER_FLASH_CHALLENGES,
+  CAREER_TROPHIES,
   TIRE_COMPOUNDS,
   DEFAULT_TUNING,
   getUpgradedCar,
@@ -207,6 +209,23 @@ class TurboApexApp {
           legendMode: !!saved.legendMode,
           legendStars: saved.legendStars || {},
           difficultyIdx: typeof saved.difficultyIdx === 'number' ? Math.max(0, Math.min(2, saved.difficultyIdx)) : 1,
+          carCondition: typeof saved.carCondition === 'number' ? Math.max(20, Math.min(100, saved.carCondition)) : 100,
+          leaguePoints: saved.leaguePoints || { 0: {}, 1: {}, 2: {} },
+          rivalHeat: saved.rivalHeat || {},
+          nemesisName: saved.nemesisName || null,
+          stats: {
+            races: 0, wins: 0, podiums: 0, topSpeed: 0, overtakes: 0, flashDone: 0, nemesisBeaten: 0,
+            ...(saved.stats || {}),
+          },
+          inbox: Array.isArray(saved.inbox) && saved.inbox.length ? saved.inbox : [
+            {
+              id: 'welcome',
+              from: '🔧 ENGENHEIRO DE PISTA',
+              color: '#00e5ff',
+              text: 'Bem-vindo ao Paddock! Escolha seu carro fixo, assine seu patrocinador e acompanhe a Tabela da Liga e os Desafios Relâmpago.',
+              unread: true,
+            },
+          ],
         };
       }
     } catch {
@@ -230,6 +249,20 @@ class TurboApexApp {
       legendMode: false,
       legendStars: {},
       difficultyIdx: 1,
+      carCondition: 100,
+      leaguePoints: { 0: {}, 1: {}, 2: {} },
+      rivalHeat: {},
+      nemesisName: null,
+      stats: { races: 0, wins: 0, podiums: 0, topSpeed: 0, overtakes: 0, flashDone: 0, nemesisBeaten: 0 },
+      inbox: [
+        {
+          id: 'welcome',
+          from: '🔧 ENGENHEIRO DE PISTA',
+          color: '#00e5ff',
+          text: 'Bem-vindo ao Paddock! Escolha seu carro fixo, assine seu patrocinador e acompanhe a Tabela da Liga e os Desafios Relâmpago.',
+          unread: true,
+        },
+      ],
     };
   }
 
@@ -859,6 +892,18 @@ class TurboApexApp {
     document.getElementById('btn-perks-close')?.addEventListener('click', () => {
       document.getElementById('screen-perks')?.classList.remove('active');
     });
+    document.getElementById('btn-open-hub')?.addEventListener('click', () => this.openCareerHub('standings'));
+    document.getElementById('btn-hub-close')?.addEventListener('click', () => {
+      document.getElementById('screen-career-hub')?.classList.remove('active');
+    });
+    document.querySelectorAll('#career-hub-tabs button').forEach((btn) => {
+      btn.addEventListener('click', () => this.openCareerHub(btn.dataset.hub || 'standings'));
+    });
+    document.getElementById('btn-open-inbox')?.addEventListener('click', () => this.openPaddockInbox());
+    document.getElementById('btn-inbox-close')?.addEventListener('click', () => {
+      document.getElementById('screen-paddock-inbox')?.classList.remove('active');
+    });
+    document.getElementById('btn-repair-car')?.addEventListener('click', () => this.repairCareerCar());
     document.getElementById('btn-career-legend')?.addEventListener('click', () => {
       if (!this.career.legendUnlocked) return;
       this.career.legendMode = !this.career.legendMode;
@@ -1951,6 +1996,37 @@ class TurboApexApp {
     if (rivalNameEl) rivalNameEl.textContent = activeEv.rivalName;
     if (rivalQuoteEl) rivalQuoteEl.textContent = `"${activeEv.rivalQuote}"`;
 
+    // Update Flash Challenge chip, Nemesis chip, Car Condition repair button & Paddock Inbox badge
+    const flash = this.getFlashChallenge(activeEv);
+    const flashEl = document.getElementById('career-flash-chip');
+    if (flashEl && flash) {
+      flashEl.textContent = `⚡ DESAFIO: ${flash.desc} (+${flash.bonusCr} CR / +${flash.bonusXp} XP)`;
+    }
+    const nemEl = document.getElementById('career-nemesis-chip');
+    if (nemEl) {
+      if (this.career.nemesisName) {
+        nemEl.textContent = `🔥 NÊMESIS: ${this.career.nemesisName} (+250 CR ao vencer)`;
+        nemEl.classList.remove('hidden');
+      } else {
+        nemEl.classList.add('hidden');
+      }
+    }
+    const cond = Math.round(this.career.carCondition ?? 100);
+    const repBtn = document.getElementById('btn-repair-car');
+    if (repBtn) {
+      const repairCost = cond >= 100 ? 0 : Math.max(40, Math.round((100 - cond) * 4));
+      repBtn.textContent = cond >= 100 ? '🛠️ 100%' : `🛠️ ${cond}% (${repairCost} CR)`;
+      const col = cond >= 80 ? '#32ff7e' : cond >= 55 ? '#facc15' : '#ff3b6b';
+      repBtn.style.borderColor = col;
+      repBtn.style.color = col;
+    }
+    const unread = (this.career.inbox || []).filter((m) => m.unread).length;
+    const badgeEl = document.getElementById('inbox-unread-badge');
+    if (badgeEl) {
+      badgeEl.textContent = String(unread);
+      badgeEl.classList.toggle('hidden', unread <= 0);
+    }
+
     // Render Fixed Sponsor Contract Summary Bar
     const spSummary = document.getElementById('career-sponsor-summary');
     const spBtn = document.getElementById('btn-open-sponsors');
@@ -2053,6 +2129,135 @@ class TurboApexApp {
       grid.appendChild(card);
     }
 
+    modal.classList.add('active');
+  }
+
+  getFlashChallenge(ev) {
+    if (!ev) return CAREER_FLASH_CHALLENGES[0];
+    return CAREER_FLASH_CHALLENGES[(ev.chapter - 1) % CAREER_FLASH_CHALLENGES.length];
+  }
+
+  pushPaddockMessage(from, text, color = '#00e5ff') {
+    if (!Array.isArray(this.career.inbox)) this.career.inbox = [];
+    this.career.inbox.unshift({
+      id: `msg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      from,
+      text,
+      color,
+      unread: true,
+    });
+    if (this.career.inbox.length > 15) this.career.inbox.length = 15;
+  }
+
+  repairCareerCar() {
+    const cond = Math.round(this.career.carCondition ?? 100);
+    if (cond >= 100) return;
+    const cost = Math.max(40, Math.round((100 - cond) * 4));
+    if (this.garage.credits < cost) return;
+    this.garage.credits -= cost;
+    this.career.carCondition = 100;
+    this.saveGarage();
+    this.saveCareer();
+    this.audio.playBoost(1.25);
+    this.openCareerScreen();
+  }
+
+  openCareerHub(tab = 'standings') {
+    const modal = document.getElementById('screen-career-hub');
+    const content = document.getElementById('career-hub-content');
+    if (!modal || !content) return;
+
+    document.querySelectorAll('#career-hub-tabs button').forEach((b) => {
+      b.classList.toggle('active', b.dataset.hub === tab);
+    });
+
+    if (tab === 'standings') {
+      const lgIdx = this.selectedLeagueIdx || 0;
+      const lg = CAREER_LEAGUES[lgIdx] || CAREER_LEAGUES[0];
+      const ptsMap = (this.career.leaguePoints && this.career.leaguePoints[lgIdx]) || {};
+      const pilotName = this.career.pilot?.name || 'PILOTO';
+      const rows = [
+        { name: `🧑‍🚀 ${pilotName} (VOCÊ)`, pts: ptsMap.__player__ || 0, isPlayer: true, isNemesis: false },
+        ...AI_DRIVERS.map((d) => ({
+          name: d.name,
+          pts: ptsMap[d.name] || 0,
+          isPlayer: false,
+          isNemesis: this.career.nemesisName === d.name,
+        })),
+      ].sort((a, b) => b.pts - a.pts);
+
+      content.innerHTML = `
+        <div style="font-size:11px;font-weight:900;color:#ffcc00;margin-bottom:6px;">
+          ${lg.name} — TABELA OFICIAL DE PONTOS
+        </div>
+        <div class="standings-table">
+          ${rows
+            .map(
+              (r, i) => `
+            <div class="standings-row ${r.isPlayer ? 'is-player' : ''} ${r.isNemesis ? 'is-nemesis' : ''}">
+              <span><b>${i + 1}º</b> ${this.escapeHtml(r.name)}${r.isNemesis ? ' <span style="color:#ff3b6b">🔥 NÊMESIS</span>' : ''}</span>
+              <span style="color:#ffcc00;font-weight:900">${r.pts} PTS</span>
+            </div>`
+            )
+            .join('')}
+        </div>
+      `;
+    } else {
+      const st = this.career.stats || {};
+      const legendAll = CAREER_EVENTS.every((ev) => (this.career.legendStars?.[ev.id] || 0) > 0);
+      const trophiesHtml = CAREER_TROPHIES.map((tr) => {
+        const earned = tr.reqLegendAll ? legendAll : (this.career.stars?.[tr.reqChapterId] || 0) > 0;
+        return `
+          <div class="trophy-card ${earned ? 'earned' : 'locked'}">
+            <span class="trophy-ico">${tr.icon}</span>
+            <div>
+              <div style="font-size:10.5px;font-weight:900;color:${earned ? '#facc15' : '#94a3b8'}">${tr.name}</div>
+              <div style="font-size:9px;color:#cbd5e1">${tr.desc}</div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      content.innerHTML = `
+        <div class="trophies-grid">${trophiesHtml}</div>
+        <div class="career-hof-stats">
+          <div class="hof-stat"><span>CORRIDAS</span><b>${st.races || 0}</b></div>
+          <div class="hof-stat"><span>VITÓRIAS</span><b style="color:#facc15">${st.wins || 0}</b></div>
+          <div class="hof-stat"><span>PÓDIOS</span><b style="color:#32ff7e">${st.podiums || 0}</b></div>
+          <div class="hof-stat"><span>VEL. MÁXIMA</span><b>${st.topSpeed || 0} km/h</b></div>
+          <div class="hof-stat"><span>ULTRAPASSAGENS</span><b>${st.overtakes || 0}</b></div>
+          <div class="hof-stat"><span>DESAFIOS RELÂMPAGO</span><b style="color:#e879f9">${st.flashDone || 0}</b></div>
+        </div>
+      `;
+    }
+
+    modal.classList.add('active');
+  }
+
+  openPaddockInbox() {
+    const modal = document.getElementById('screen-paddock-inbox');
+    const list = document.getElementById('paddock-inbox-list');
+    if (!modal || !list) return;
+
+    const msgs = this.career.inbox || [];
+    for (const m of msgs) m.unread = false;
+    this.saveCareer();
+    const badgeEl = document.getElementById('inbox-unread-badge');
+    if (badgeEl) badgeEl.classList.add('hidden');
+
+    if (!msgs.length) {
+      list.innerHTML = '<div style="font-size:11px;color:#94a3b8;text-align:center;padding:18px;">Nenhuma mensagem no Paddock ainda.</div>';
+    } else {
+      list.innerHTML = msgs
+        .map(
+          (m) => `
+        <div class="inbox-msg" style="--msg-col:${m.color || '#00e5ff'}">
+          <div class="inbox-msg-head"><span>${this.escapeHtml(m.from)}</span></div>
+          <div class="inbox-msg-body">${this.escapeHtml(m.text)}</div>
+        </div>`
+        )
+        .join('');
+    }
     modal.classList.add('active');
   }
 
@@ -2385,14 +2590,16 @@ class TurboApexApp {
     const track = this.getCareerTrack(ev);
     const baseCar = CARS[this.getCareerCarIndex()] || CARS[0];
     const baseCfgCar = this.getConfiguredCar(baseCar);
-    // Apply custom Career Pilot Driving Style + Permanent Pilot Perks (strictly preserving car's maxKmh speed limit!)
+    // Apply custom Career Pilot Driving Style + Permanent Pilot Perks + Fixed Car Condition!
     const trait = this.career.pilot?.trait || 'speed';
     const perks = this.career.perks || {};
+    const cond = Math.round(this.career.carCondition ?? 100);
+    const condAccelMult = cond < 70 ? 1 - ((70 - cond) / 50) * 0.06 : 1.0;
     const car = {
       ...baseCfgCar,
       physics: {
         ...baseCfgCar.physics,
-        accel: Math.round(baseCfgCar.physics.accel * (trait === 'speed' ? 1.05 : 1.0)),
+        accel: Math.round(baseCfgCar.physics.accel * (trait === 'speed' ? 1.05 : 1.0) * condAccelMult),
         driftBoost: baseCfgCar.physics.driftBoost * (trait === 'drift' ? 1.08 : 1.0),
         fuelBurn: (baseCfgCar.physics.fuelBurn || 1.0) * (trait === 'tech' ? 0.88 : 1.0),
         tireDurability: (baseCfgCar.physics.tireDurability || 1.0) * (trait === 'tech' ? 1.14 : 1.0),
@@ -2417,7 +2624,12 @@ class TurboApexApp {
     this.engine.startRace(track, car, difficulty, this.gearboxMode, ev.laps, raceType, null, {
       legendMode: isLegend,
       bossName: ev.rivalName,
+      nemesisName: this.career.nemesisName,
+      tireCompound: this.selectedTireCompound || 'medium',
     });
+    if (cond < 70) {
+      this.engine.triggerSpotter('car_wear', `🛠️ CARRO EM ${cond}%! FAÇA REVISÃO NO PADDOCK APÓS A PROVA`, '#ff9900', 3.4, true);
+    }
     const pilotName = this.career.pilot?.name || 'PILOTO';
     this.engine.triggerBanner(`${ev.eventBadge || '👑'} ${pilotName} VS ${ev.rivalName}`, '#ffcc00', 2.0);
     this.audio.startMusic(track.musicTrack);
@@ -2838,25 +3050,93 @@ class TurboApexApp {
         }
       }
 
-      // Award Pilot XP & CR scaled by chosen Career Difficulty (Fácil 1.0x | Médio 1.2x | Difícil 1.4x)
+      // Award Pilot XP, League Points, Flash Challenge, Nemesis Bonus, Car Condition & Paddock Messages!
       const diffMult = diff.id === 'hard' ? 1.4 : diff.id === 'medium' ? 1.2 : 1.0;
-      const xpGained = Math.round((ev.xpReward || 150) * (passed ? 1.0 : 0.45) * diffMult * (isLegend ? 1.5 : 1.0));
+
+      // 1. Official League Points Standings
+      const lgIdx = ev.league || 0;
+      if (!this.career.leaguePoints) this.career.leaguePoints = { 0: {}, 1: {}, 2: {} };
+      if (!this.career.leaguePoints[lgIdx]) this.career.leaguePoints[lgIdx] = {};
+      const lgPts = this.career.leaguePoints[lgIdx];
+      this.engine.finishOrder.forEach((entry, rankIdx) => {
+        const ptsAdd = POINTS_TABLE[rankIdx] || 0;
+        const key = entry.isPlayer ? '__player__' : entry.name;
+        lgPts[key] = (lgPts[key] || 0) + ptsAdd;
+      });
+
+      // 2. Dynamic Nemesis Rivalry tracking & bonus
+      if (!this.career.rivalHeat) this.career.rivalHeat = {};
+      if (tel.lastCollidedRival) {
+        this.career.rivalHeat[tel.lastCollidedRival] = (this.career.rivalHeat[tel.lastCollidedRival] || 0) + 2;
+      }
+      const closeRival = this.engine.finishOrder.find((e, idx) => !e.isPlayer && Math.abs(idx - (pos - 1)) === 1);
+      if (closeRival) {
+        this.career.rivalHeat[closeRival.name] = (this.career.rivalHeat[closeRival.name] || 0) + 1;
+      }
+      let topNem = this.career.nemesisName;
+      let topHeat = 0;
+      for (const [rName, h] of Object.entries(this.career.rivalHeat)) {
+        if (h > topHeat && h >= 2) {
+          topHeat = h;
+          topNem = rName;
+        }
+      }
+      if (topNem && topNem !== this.career.nemesisName) {
+        this.career.nemesisName = topNem;
+        this.pushPaddockMessage(`🔥 ${topNem} (NÊMESIS)`, `Acha que vai me fechar na pista e sair ileso? A partir de agora você é meu alvo número 1!`, '#ff3b6b');
+      }
+      let nemesisBonusCr = 0;
+      let nemesisBonusXp = 0;
+      if (this.career.nemesisName) {
+        const nemPos = this.engine.finishOrder.findIndex((e) => !e.isPlayer && e.name === this.career.nemesisName) + 1;
+        if (nemPos > 0 && pos < nemPos) {
+          nemesisBonusCr = 250;
+          nemesisBonusXp = 45;
+          if (!this.career.stats) this.career.stats = {};
+          this.career.stats.nemesisBeaten = (this.career.stats.nemesisBeaten || 0) + 1;
+        }
+      }
+
+      // 3. Flash Challenge Bonus
+      const flash = this.getFlashChallenge(ev);
+      const flashMet = !!(flash && flash.check(tel, pos));
+      const flashCr = flashMet ? flash.bonusCr : 0;
+      const flashXp = flashMet ? flash.bonusXp : 0;
+
+      // 4. Fixed Car Condition Wear & Historical Stats
+      const wearLoss = Math.min(28, 6 + (tel.collisions || 0) * 5);
+      this.career.carCondition = Math.max(20, Math.round((this.career.carCondition ?? 100) - wearLoss));
+      if (!this.career.stats) this.career.stats = {};
+      const st = this.career.stats;
+      st.races = (st.races || 0) + 1;
+      if (pos === 1) st.wins = (st.wins || 0) + 1;
+      if (pos <= 3) st.podiums = (st.podiums || 0) + 1;
+      st.topSpeed = Math.max(st.topSpeed || 0, tel.maxKmh || 0);
+      st.overtakes = (st.overtakes || 0) + (tel.overtakes || 0);
+      if (flashMet) st.flashDone = (st.flashDone || 0) + 1;
+
+      const xpGained = Math.round((ev.xpReward || 150) * (passed ? 1.0 : 0.45) * diffMult * (isLegend ? 1.5 : 1.0)) + flashXp + nemesisBonusXp;
       const lvUps = this.awardCareerXP(xpGained);
-      this.saveCareer();
 
       const sponsor = CAREER_SPONSORS.find((s) => s.id === this.career.sponsorId) || CAREER_SPONSORS[0];
       const sponsorMet = sponsor && sponsor.check(tel, pos);
       const sponsorBonus = sponsorMet ? sponsor.bonus : 0;
       if (sponsorMet) {
         this.career.sponsorGoalsMet = (this.career.sponsorGoalsMet || 0) + 1;
-        this.saveCareer();
+        this.pushPaddockMessage(`${sponsor.icon} ${sponsor.name}`, `Meta cumprida em ${track.name}! Depositamos seu bônus contratual — continue representando nossa marca!`, sponsor.color);
       }
+      if (this.career.carCondition < 70) {
+        this.pushPaddockMessage('🔧 ENGENHEIRO DE PISTA', `Atenção: seu carro fixo está com ${this.career.carCondition}% de condição após ${track.name}. Faça uma revisão no Paddock antes da próxima prova!`, '#facc15');
+      } else if (passed && pos === 1) {
+        this.pushPaddockMessage('🔧 ENGENHEIRO DE PISTA', `Vitória gigante em ${track.name}! O carro fixo respondeu perfeitamente — confira sua posição na Tabela da Liga.`, '#32ff7e');
+      }
+      this.saveCareer();
 
       const baseCash = ev.eventType === 'drift' ? (passed ? 900 : 300) : (RACE_REWARDS[Math.min(pos - 1, RACE_REWARDS.length - 1)] || 300);
       const careerBonus = isFirstWin ? ev.firstWinBonus : 0;
       const legendMult = isLegend ? 2.0 : 1.0;
       const perkCrMult = this.career.perks?.sponsor_pro ? 1.2 : 1.0;
-      const earned = Math.round((baseCash + careerBonus + sponsorBonus) * diffMult * legendMult * perkCrMult);
+      const earned = Math.round((baseCash + careerBonus + sponsorBonus + flashCr + nemesisBonusCr) * diffMult * legendMult * perkCrMult);
       this.garage.credits += earned;
       this.saveGarage();
 
