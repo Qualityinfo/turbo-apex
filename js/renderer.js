@@ -132,6 +132,13 @@ export class GameRenderer {
         const bh = 28 + ((idx * 23) % 58);
         fctx.fillStyle = cfg.bgFar;
         fctx.fillRect(rx, horizon - bh, 26, bh + 4);
+        // Subtle neon rooftop trim & antenna beacon baked into cache (0 runtime cost!)
+        fctx.fillStyle = idx % 2 === 0 ? '#00e5ff' : '#ff2e93';
+        fctx.fillRect(rx, horizon - bh, 26, 2);
+        if (idx % 3 === 0) {
+          fctx.fillStyle = '#ff3b6b';
+          fctx.fillRect(rx + 12, horizon - bh - 5, 2, 5);
+        }
         fctx.fillStyle = idx % 2 === 0 ? '#38bdf8' : '#f472b6';
         for (let wy = horizon - bh + 6; wy < horizon - 6; wy += 9) {
           fctx.fillRect(rx + 5, wy, 4, 4);
@@ -150,6 +157,18 @@ export class GameRenderer {
       fctx.lineTo(320, horizon + 4);
       fctx.closePath();
       fctx.fill();
+
+      // Sunlit mountain ridge highlight facets baked into farTile (0 per-frame cost!)
+      fctx.fillStyle = cfg.id === 'alpine' ? 'rgba(241, 245, 249, 0.55)' : 'rgba(255, 224, 160, 0.16)';
+      for (let rx = 0; rx < 320; rx += 64) {
+        const peak = 26 + Math.abs(Math.sin((rx / 320) * Math.PI * 2)) * 42;
+        fctx.beginPath();
+        fctx.moveTo(rx, horizon - peak);
+        fctx.lineTo(rx + 14, horizon - peak * 0.72);
+        fctx.lineTo(rx - 6, horizon - peak * 0.76);
+        fctx.closePath();
+        fctx.fill();
+      }
     }
 
     // Pre-render seamless mid-ground hills tile (240px wide)
@@ -1195,22 +1214,29 @@ export class GameRenderer {
     ctx.ellipse(cx - Math.round(roll * 3), CANVAS_HEIGHT - 12, 58 - Math.round(jackLiftPx * 0.4), 7, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Subtle asphalt light reflection under rear bumper (Nitro cyan, Drift tier glow, or Brake red!)
+    // Subtle asphalt light reflection under rear bumper (elongated wet sheen in rain, Nitro cyan, Drift glow, or Brake red!)
+    const isWet = !p.inTunnel && engine.weatherType === 'rain' && engine.weatherIntensity > 0.2;
+    const reflRy = isWet ? 10 : 6;
     if (p.nitroTimer > 0) {
-      ctx.fillStyle = 'rgba(0, 229, 255, 0.24)';
+      ctx.fillStyle = isWet ? 'rgba(0, 229, 255, 0.34)' : 'rgba(0, 229, 255, 0.24)';
       ctx.beginPath();
-      ctx.ellipse(cx, CANVAS_HEIGHT - 9, 44, 6, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx, CANVAS_HEIGHT - 8, 48, reflRy, 0, 0, Math.PI * 2);
       ctx.fill();
     } else if (p.drifting && p.driftTier >= 1) {
       const tierGlow = p.driftTier === 3 ? 'rgba(232, 121, 249, 0.30)' : p.driftTier === 2 ? 'rgba(250, 204, 21, 0.26)' : 'rgba(56, 189, 248, 0.24)';
       ctx.fillStyle = tierGlow;
       ctx.beginPath();
-      ctx.ellipse(cx, CANVAS_HEIGHT - 9, 48, 6, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx, CANVAS_HEIGHT - 8, 50, reflRy, 0, 0, Math.PI * 2);
       ctx.fill();
     } else if (p.braking) {
-      ctx.fillStyle = 'rgba(255, 40, 70, 0.24)';
+      ctx.fillStyle = isWet ? 'rgba(255, 40, 70, 0.36)' : 'rgba(255, 40, 70, 0.24)';
       ctx.beginPath();
-      ctx.ellipse(cx, CANVAS_HEIGHT - 9, 46, 6, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx, CANVAS_HEIGHT - 8, 48, reflRy, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (isWet) {
+      ctx.fillStyle = 'rgba(255, 50, 75, 0.14)';
+      ctx.beginPath();
+      ctx.ellipse(cx, CANVAS_HEIGHT - 7, 38, 8, 0, 0, Math.PI * 2);
       ctx.fill();
     }
 
@@ -1295,13 +1321,18 @@ export class GameRenderer {
       }
     }
 
-    // Glowing brake-light bloom halo when braking hard
+    // Glowing brake-light bloom halo + crisp OutRun/Initial-D horizontal flare streaks when braking hard!
     if (p.braking) {
-      ctx.fillStyle = 'rgba(255, 30, 60, 0.34)';
+      ctx.fillStyle = 'rgba(255, 30, 60, 0.36)';
       ctx.beginPath();
       ctx.arc(-34 - steerShift, 4, 11, 0, Math.PI * 2);
       ctx.arc(34 - steerShift, 4, 11, 0, Math.PI * 2);
       ctx.fill();
+      if (speedRatio > 0.42) {
+        ctx.fillStyle = 'rgba(255, 90, 110, 0.55)';
+        ctx.fillRect(Math.round(-50 - steerShift), 3, 32, 2);
+        ctx.fillRect(Math.round(18 - steerShift), 3, 32, 2);
+      }
     }
 
     ctx.restore();
@@ -1723,14 +1754,23 @@ export class GameRenderer {
     const by = CANVAS_HEIGHT - 94 + vibY;
     ctx.fillStyle = 'rgba(8, 12, 26, 0.84)';
     ctx.fillRect(bx, by, 168, 84);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
+    ctx.fillRect(bx + 1, by + 1, 166, 1);
     ctx.strokeStyle = isRedline ? '#ff3b6b' : '#3a4f8a';
     ctx.lineWidth = isRedline ? 2 : 1.5;
     ctx.strokeRect(bx, by, 168, 84);
 
-    // Gear Box (left side of telemetry)
+    // Gear Box (left side of telemetry) + 3-LED Shift Indicator Strip
     const gx = bx + 8;
     const gy = by + 8;
-    const shiftAlert = engine.gearboxMode === 'manual' && p.gear < 6 && p.rpm >= 7600 && Math.floor(performance.now() / 120) % 2 === 0;
+    const shiftAlert = engine.gearboxMode === 'manual' && p.gear < 6 && p.rpm >= 7600 && Math.floor(this.now / 120) % 2 === 0;
+    // 3 micro shift LEDs above Gear Box (Green -> Amber -> Redline)
+    ctx.fillStyle = p.rpmNorm >= 0.62 ? '#32ff7e' : '#18223d';
+    ctx.fillRect(gx + 2, gy - 5, 8, 3);
+    ctx.fillStyle = p.rpmNorm >= 0.78 ? '#facc15' : '#18223d';
+    ctx.fillRect(gx + 13, gy - 5, 8, 3);
+    ctx.fillStyle = p.rpmNorm >= 0.90 ? '#ff3b6b' : '#18223d';
+    ctx.fillRect(gx + 24, gy - 5, 8, 3);
     ctx.fillStyle = shiftAlert ? '#ff3b6b' : '#131d3b';
     ctx.fillRect(gx, gy, 34, 34);
     ctx.strokeStyle = shiftAlert ? '#ffffff' : '#00e5ff';
