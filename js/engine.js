@@ -521,7 +521,7 @@ export class RaceEngine {
         p.steer = 0;
         p.steerInput = 0;
 
-        p.pitProgress = Math.min(1, p.pitProgress + dt / 1.95);
+        p.pitProgress = Math.min(1, p.pitProgress + dt / 1.65);
         // Hydraulic jack lifts car up smoothly during 0.16..0.82, then drops cleanly before GO!
         const targetLift = p.pitProgress > 0.16 && p.pitProgress < 0.84 ? 1 : 0;
         p.pitJackLift += (targetLift - p.pitJackLift) * Math.min(1, dt * 14);
@@ -548,9 +548,9 @@ export class RaceEngine {
           });
         }
 
-        p.fuel = Math.min(100, p.fuel + (100 / 1.9) * dt);
-        p.tires = Math.min(100, p.tires + (100 / 1.9) * dt);
-        p.health = Math.min(100, p.health + (100 / 1.9) * dt);
+        p.fuel = Math.min(100, p.fuel + (100 / 1.6) * dt);
+        p.tires = Math.min(100, p.tires + (100 / 1.6) * dt);
+        p.health = Math.min(100, p.health + (100 / 1.6) * dt);
         p.refuelTickTimer -= dt;
         if (p.refuelTickTimer <= 0) {
           p.refuelTickTimer = 0.16;
@@ -1786,11 +1786,12 @@ export class RaceEngine {
         ai.driftTime = 0;
       }
 
-      // --- 6. AI NITRO ON STRAIGHTS (saves last charge for Final Lap battles!) ---
+      // --- 6. AI NITRO ON STRAIGHTS (saves last charge for Final Lap battles; paused while player is pitting!) ---
       const gap = ai.totalDistance - pDist;
       const canSpendNitro = isFinalLap ? ai.nitroCharges > 0 : ai.nitroCharges > 1;
       if (
         isRacing &&
+        !p.pitting &&
         canSpendNitro &&
         ai.nitroTimer <= 0 &&
         ai.nitroCooldown <= 0 &&
@@ -1837,6 +1838,12 @@ export class RaceEngine {
       const aiSlope = clamp((seg.p2.world.y - seg.p1.world.y) / SEGMENT_LENGTH, -0.35, 0.35);
       targetSpeed -= aiSlope * 700;
 
+      // Fair Pit-Stop pacing: when the player is stopped in the Pit Box, rivals pass at a readable, fair speed (no rocket fly-bys!)
+      if (p.pitting) {
+        const pitPaceMult = Math.abs(dzToPlayer) < 3200 ? 0.48 : 0.62;
+        targetSpeed *= pitPaceMult;
+      }
+
       const aiSpeedCap = ai.nitroTimer > 0 || ai.slipstream > 0.4 ? this.maxPlayerSpeed * 1.005 : this.maxPlayerSpeed * 0.99;
       targetSpeed = Math.min(aiSpeedCap, targetSpeed);
       // Proactive braking if boxed in directly behind a slower car (prevents rear-end crashes!)
@@ -1849,7 +1856,8 @@ export class RaceEngine {
       // Realistic progressive acceleration curve (strong corner-exit drive for skilled drivers, smooth high-speed taper)
       const aiSpeedFrac = clamp(ai.speed / Math.max(1, this.maxPlayerSpeed), 0, 1);
       const exitBonus = absCur < 1.2 && absAhead < 1.5 ? ai.skill * 0.18 : 0;
-      const accelRate = ai.braking ? 3.8 : ai.nitroTimer > 0 ? 3.0 : (2.25 + exitBonus - aiSpeedFrac * 0.82);
+      const baseAccelRate = ai.braking ? 3.8 : ai.nitroTimer > 0 ? 3.0 : (2.25 + exitBonus - aiSpeedFrac * 0.82);
+      const accelRate = p.pitting && ai.speed > targetSpeed ? Math.max(baseAccelRate, 4.6) : baseAccelRate;
       ai.speed += (targetSpeed - ai.speed) * Math.min(1, dt * accelRate);
 
       if (!isFinite(ai.offset)) ai.offset = 0;
@@ -2065,10 +2073,10 @@ export class RaceEngine {
         p.nitroTimer = 0;
         p.steer = 0;
         p.steerInput = 0;
-        p.pitProgress = Math.min(1, p.pitProgress + dt / 1.95);
-        p.fuel = Math.min(100, p.fuel + (100 / 1.9) * dt);
-        p.tires = Math.min(100, p.tires + (100 / 1.9) * dt);
-        p.health = Math.min(100, p.health + (100 / 1.9) * dt);
+        p.pitProgress = Math.min(1, p.pitProgress + dt / 1.65);
+        p.fuel = Math.min(100, p.fuel + (100 / 1.6) * dt);
+        p.tires = Math.min(100, p.tires + (100 / 1.6) * dt);
+        p.health = Math.min(100, p.health + (100 / 1.6) * dt);
         if (p.pitProgress >= 1 && p.fuel >= 100 && p.tires >= 100 && p.health >= 100) {
           p.fuel = 100;
           p.tires = 100;
