@@ -508,6 +508,22 @@ export class GameRenderer {
             ctx.fillRect(Math.round(spriteX - destW * 0.32), Math.round(sy - dustSize), dustSize, dustSize);
             ctx.fillRect(Math.round(spriteX + destW * 0.26), Math.round(sy - dustSize), dustSize, dustSize);
           }
+
+          // Projected collision sparks & impact flash on AI cars when bumped!
+          if (car.hitTimer > 0) {
+            const hFrac = Math.min(1, car.hitTimer / 0.35);
+            const r = Math.max(4, destW * 0.24 * (1.2 - hFrac * 0.4));
+            ctx.strokeStyle = `rgba(250, 204, 21, ${hFrac * 0.9})`;
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(spriteX, sy - destH * 0.45, r, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.fillStyle = '#ffffff';
+            const spSz = Math.max(2, Math.round(destW * 0.05));
+            const tt = this.now * 0.04;
+            ctx.fillRect(Math.round(spriteX + Math.cos(tt) * r), Math.round(sy - destH * 0.45 + Math.sin(tt) * r * 0.6), spSz, spSz);
+            ctx.fillRect(Math.round(spriteX - Math.cos(tt * 1.3) * r), Math.round(sy - destH * 0.5 - Math.sin(tt * 1.3) * r * 0.6), spSz, spSz);
+          }
         }
       }
     }
@@ -528,11 +544,73 @@ export class GameRenderer {
       this.renderPlayerCar(ctx, engine);
     }
 
-    // 7. Particles (drift sparks, off-road dust, collisions)
+    // 7. Particles (streaking metallic sparks, spinning car debris, impact smoke, drift sparks, dust)
     for (const pt of engine.particles) {
-      ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
-      ctx.fillStyle = pt.color;
-      ctx.fillRect(Math.round(pt.x), Math.round(pt.y), Math.round(pt.size), Math.round(pt.size));
+      const alpha = Math.max(0, Math.min(1, pt.life / pt.maxLife));
+      ctx.globalAlpha = alpha;
+      if (pt.kind === 'spark') {
+        // Fast metallic spark streak following velocity vector!
+        ctx.strokeStyle = pt.color;
+        ctx.lineWidth = Math.max(1.5, pt.size * 0.65);
+        ctx.beginPath();
+        ctx.moveTo(Math.round(pt.x), Math.round(pt.y));
+        ctx.lineTo(Math.round(pt.x - pt.vx * 0.032), Math.round(pt.y - pt.vy * 0.032));
+        ctx.stroke();
+      } else if (pt.kind === 'debris') {
+        // Spinning 16-bit painted car debris shard
+        ctx.save();
+        ctx.translate(Math.round(pt.x), Math.round(pt.y));
+        ctx.rotate(pt.rot || 0);
+        ctx.fillStyle = pt.color;
+        const s = Math.round(pt.size);
+        ctx.fillRect(-s / 2, -s / 3, s, Math.max(2, Math.round(s * 0.65)));
+        ctx.restore();
+      } else if (pt.kind === 'smoke') {
+        ctx.fillStyle = pt.color;
+        const r = pt.size * (1.45 - alpha * 0.55);
+        ctx.beginPath();
+        ctx.arc(Math.round(pt.x), Math.round(pt.y), r, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = pt.color;
+        ctx.fillRect(Math.round(pt.x), Math.round(pt.y), Math.round(pt.size), Math.round(pt.size));
+      }
+    }
+
+    // 7B. 16-bit Collision Shockwave Rings & Arcade Impact Starbursts!
+    if (engine.impactFx && engine.impactFx.length > 0) {
+      for (const fx of engine.impactFx) {
+        const frac = Math.max(0, fx.life / fx.maxLife);
+        const prog = 1 - frac;
+        const maxR = 26 + fx.severity * 32;
+        const ringR = 8 + prog * maxR;
+
+        // Expanding shockwave ring
+        ctx.globalAlpha = frac * 0.85;
+        ctx.strokeStyle = prog < 0.35 ? '#ffffff' : '#facc15';
+        ctx.lineWidth = Math.max(1.5, 4 * frac);
+        ctx.beginPath();
+        ctx.arc(Math.round(fx.x), Math.round(fx.y), ringR, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Crisp 8-ray 16-bit arcade impact starburst flash
+        if (frac > 0.3) {
+          const starR = (14 + fx.severity * 16) * frac;
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          for (let ray = 0; ray < 8; ray++) {
+            const ang = (ray * Math.PI) / 4 + prog * 0.4;
+            ctx.moveTo(fx.x + Math.cos(ang) * 4, fx.y + Math.sin(ang) * 4);
+            ctx.lineTo(fx.x + Math.cos(ang) * starR, fx.y + Math.sin(ang) * starR);
+          }
+          ctx.stroke();
+          ctx.fillStyle = '#fef08a';
+          ctx.beginPath();
+          ctx.arc(Math.round(fx.x), Math.round(fx.y), 5 + fx.severity * 4, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
     }
     ctx.globalAlpha = 1;
 
@@ -543,10 +621,17 @@ export class GameRenderer {
       this.renderWeather(ctx, engine);
     }
 
-    // Red collision flash overlay
+    // Directional red/amber collision edge vignette flash (stronger on the side of impact!)
     if (engine.hitFlash > 0) {
-      ctx.fillStyle = `rgba(255, 45, 75, ${(engine.hitFlash / 0.22) * 0.28})`;
+      const fAlpha = Math.min(0.42, (engine.hitFlash / 0.26) * 0.34);
+      ctx.fillStyle = `rgba(255, 45, 75, ${fAlpha * 0.55})`;
       ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+      const side = p.impactDir || 0;
+      ctx.fillStyle = `rgba(255, 75, 45, ${fAlpha})`;
+      if (side >= 0) ctx.fillRect(0, 0, 26, CANVAS_HEIGHT);
+      if (side <= 0) ctx.fillRect(CANVAS_WIDTH - 26, 0, 26, CANVAS_HEIGHT);
+      ctx.fillRect(0, 0, CANVAS_WIDTH, 14);
+      ctx.fillRect(0, CANVAS_HEIGHT - 14, CANVAS_WIDTH, 14);
     }
 
     // 9. Retro 16-bit HUD
@@ -1260,18 +1345,31 @@ export class GameRenderer {
       ctx.fillRect(cx - 14, CANVAS_HEIGHT - 13, 28, 4);
     }
 
-    // Smooth subtle body roll, cornering yaw tilt & tactile gear-shift chassis kick!
+    // Smooth subtle body roll, cornering yaw tilt, gear-shift kick & elastic collision recoil!
     const shiftJoltY = p.shiftCutTimer > 0 ? Math.sin(p.shiftCutTimer * 55) * 2.4 : 0;
+    const impActive = p.impactTimer > 0;
+    const impWave = impActive ? Math.sin(p.impactTimer * 48) * (p.impactTimer / 0.38) * (p.impactSeverity || 0.5) : 0;
+    const impShiftX = impActive ? (p.impactDir || 0) * impWave * 9 : 0;
+    const impTilt = impActive ? (p.impactDir || 1) * impWave * 0.095 : 0;
+    const impSquash = impActive ? Math.abs(impWave) * 0.06 : 0;
+
     ctx.save();
-    ctx.translate(cx, cy + shiftJoltY);
-    const tiltAngle = roll * 0.045 + (p.driftAngle || 0) * 0.055;
+    ctx.translate(cx + impShiftX, cy + shiftJoltY);
+    const tiltAngle = roll * 0.045 + (p.driftAngle || 0) * 0.055 + impTilt;
     if (Math.abs(tiltAngle) > 0.004) {
       ctx.rotate(tiltAngle);
     }
-    const squatScaleY = 1 - pitch * 0.025 + (p.shiftCutTimer > 0 ? 0.018 : 0);
-    const squatScaleX = 1 + pitch * 0.018;
+    const squatScaleY = 1 - pitch * 0.025 + (p.shiftCutTimer > 0 ? 0.018 : 0) - impSquash;
+    const squatScaleX = 1 + pitch * 0.018 + impSquash * 1.15;
     ctx.scale(squatScaleX, squatScaleY);
     ctx.drawImage(sprite, -w / 2, -h / 2, w, h);
+
+    // Metallic contact flash strip on the impacted side of the chassis!
+    if (impActive && p.impactTimer > 0.14) {
+      const flashSideX = (p.impactDir || 0) < 0 ? w * 0.34 : -w * 0.44;
+      ctx.fillStyle = 'rgba(255, 250, 210, 0.72)';
+      ctx.fillRect(Math.round(flashSideX), -h * 0.22, 10, Math.round(h * 0.44));
+    }
 
     // Shift rear-end effects slightly with 3/4 turning perspective so treads, exhausts & lights stay locked on the body!
     const steerShift = (p.visualSteer || 0) * 2.5;

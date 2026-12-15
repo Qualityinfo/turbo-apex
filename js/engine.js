@@ -154,6 +154,9 @@ export class RaceEngine {
       oilLeakCooldown: 5,
       bumpVelX: 0,
       hitCooldown: 0,
+      impactTimer: 0,
+      impactDir: 0,
+      impactSeverity: 0,
       bannerText: '',
       bannerColor: '#ffcc00',
       bannerTimer: 0,
@@ -178,6 +181,7 @@ export class RaceEngine {
     this.aiCars = [];
     this.remotePlayers = new Map();
     this.particles = [];
+    this.impactFx = [];
     this._dirtyCarSegments = [];
     this._obsPool = Array.from({ length: 16 }, () => ({ offset: 0, dz: 0, speed: 0 }));
     this.dynamicOilCount = 0;
@@ -589,8 +593,13 @@ export class RaceEngine {
 
     if (p.bannerTimer > 0) p.bannerTimer = Math.max(0, p.bannerTimer - dt);
     if (p.hitCooldown > 0) p.hitCooldown = Math.max(0, p.hitCooldown - dt);
+    if (p.impactTimer > 0) p.impactTimer = Math.max(0, p.impactTimer - dt);
     if (this.shakeTimer > 0) this.shakeTimer = Math.max(0, this.shakeTimer - dt);
     if (this.hitFlash > 0) this.hitFlash = Math.max(0, this.hitFlash - dt);
+    for (let i = this.impactFx.length - 1; i >= 0; i--) {
+      this.impactFx[i].life -= dt;
+      if (this.impactFx[i].life <= 0) this.impactFx.splice(i, 1);
+    }
     if (this.yellowFlagTimer > 0) this.yellowFlagTimer = Math.max(0, this.yellowFlagTimer - dt);
     if (this.spotter.timer > 0) this.spotter.timer = Math.max(0, this.spotter.timer - dt);
     if (this.spotter.cooldown > 0) this.spotter.cooldown = Math.max(0, this.spotter.cooldown - dt);
@@ -1750,19 +1759,83 @@ export class RaceEngine {
               this.triggerBanner(severity >= 0.5 ? 'COLISÃO!' : 'TOQUE!', severity >= 0.5 ? '#ff3b6b' : '#facc15', 0.65);
             }
 
-            this.shakeTimer = 0.16 + severity * 0.18;
-            this.shakeIntensity = 2.5 + severity * 5.5;
-            this.hitFlash = 0.10 + severity * 0.18;
+            this.shakeTimer = 0.16 + severity * 0.22;
+            this.shakeIntensity = 2.8 + severity * 6.0;
+            this.hitFlash = 0.12 + severity * 0.18;
+            p.impactTimer = 0.26 + severity * 0.16;
+            p.impactDir = pushDir;
+            p.impactSeverity = severity;
+            ai.hitTimer = 0.30 + severity * 0.18;
             this.audio.playCollision();
 
-            const sparkCount = Math.round(6 + severity * 12);
+            const impactX = isRearOrFront ? 320 + pushDir * -14 : 320 + pushDir * -46;
+            const impactY = isRearOrFront ? (diffZ > 0 ? 294 : 332) : 316;
+            // Shockwave ring + 16-bit starburst at exact contact point!
+            this.impactFx.push({
+              x: impactX,
+              y: impactY,
+              life: 0.24 + severity * 0.12,
+              maxLife: 0.24 + severity * 0.12,
+              severity,
+              dir: pushDir,
+            });
+
+            // 1. Metallic streaking sparks that arc and bounce off the asphalt!
+            const sparkCount = Math.round((this.isMobile ? 6 : 10) + severity * (this.isMobile ? 10 : 18));
             for (let k = 0; k < sparkCount; k++) {
+              const hot = k % 3 === 0 ? '#ffffff' : k % 2 === 0 ? '#facc15' : '#ff6b2b';
               this.particles.push({
-                x: 320 + pushDir * -22 + (Math.random() - 0.5) * 18,
-                y: isRearOrFront ? 302 : 318,
-                vx: pushDir * (40 + Math.random() * 140) + (Math.random() - 0.5) * 90,
-                vy: -(40 + Math.random() * (90 + severity * 70)),
-                life: 0.24 + Math.random() * 0.16,
+                kind: 'spark',
+                x: impactX + (Math.random() - 0.5) * 16,
+                y: impactY + (Math.random() - 0.5) * 12,
+                vx: pushDir * (55 + Math.random() * 195) + (Math.random() - 0.5) * 130,
+                vy: -(55 + Math.random() * (135 + severity * 95)),
+                gravity: 460,
+                bounce: 0.45,
+                life: 0.26 + Math.random() * 0.22,
+                maxLife: 0.48,
+                size: 2.5 + Math.random() * 2.5,
+                color: hot,
+              });
+            }
+
+            // 2. Painted 16-bit car debris shards flying & bouncing!
+            const debrisCount = Math.round((this.isMobile ? 3 : 5) + severity * (this.isMobile ? 4 : 8));
+            const carPaint = this.carDef?.palette?.body || '#ef4444';
+            for (let k = 0; k < debrisCount; k++) {
+              this.particles.push({
+                kind: 'debris',
+                x: impactX + (Math.random() - 0.5) * 20,
+                y: impactY + (Math.random() - 0.5) * 12,
+                vx: pushDir * (35 + Math.random() * 140) + (Math.random() - 0.5) * 110,
+                vy: -(75 + Math.random() * (110 + severity * 80)),
+                gravity: 520,
+                bounce: 0.35,
+                rot: Math.random() * 6.28,
+                vrot: (Math.random() - 0.5) * 18,
+                life: 0.38 + Math.random() * 0.26,
+                maxLife: 0.64,
+                size: 3.5 + Math.random() * 3,
+                color: k % 2 === 0 ? carPaint : '#334155',
+              });
+            }
+
+            // 3. Impact smoke burst puffs
+            const smokeCount = this.isMobile ? 3 : 6;
+            for (let k = 0; k < smokeCount; k++) {
+              this.particles.push({
+                kind: 'smoke',
+                x: impactX + (Math.random() - 0.5) * 22,
+                y: impactY + (Math.random() - 0.5) * 10,
+                vx: pushDir * (20 + Math.random() * 55) + (Math.random() - 0.5) * 45,
+                vy: -(25 + Math.random() * 45),
+                gravity: -20,
+                life: 0.34 + Math.random() * 0.18,
+                maxLife: 0.52,
+                size: 6 + Math.random() * 6,
+                color: k % 2 === 0 ? 'rgba(226, 232, 240, 0.72)' : 'rgba(148, 163, 184, 0.62)',
+              });
+            }
                 maxLife: 0.40,
                 size: 2.5 + Math.random() * 2.5,
                 color: k % 2 === 0 ? '#ffcc00' : '#ff4d4d',
@@ -1774,8 +1847,8 @@ export class RaceEngine {
       }
     }
 
-    // --- UPDATE PARTICLES (O(1) swap-and-pop removal, capped at 36 on mobile / 80 on desktop) ---
-    const maxParticles = this.isMobile ? 36 : 80;
+    // --- UPDATE PARTICLES (O(1) swap-and-pop removal, gravity, asphalt bounce & rotation) ---
+    const maxParticles = this.isMobile ? 42 : 96;
     if (this.particles.length > maxParticles) {
       this.particles.length = maxParticles;
     }
@@ -1783,7 +1856,13 @@ export class RaceEngine {
       const pt = this.particles[i];
       pt.x += pt.vx * dt;
       pt.y += pt.vy * dt;
-      pt.vy += 180 * dt;
+      pt.vy += (pt.gravity !== undefined ? pt.gravity : 180) * dt;
+      if (pt.bounce && pt.y >= 344 && pt.vy > 0) {
+        pt.y = 344;
+        pt.vy = -pt.vy * pt.bounce;
+        pt.vx *= 0.82;
+      }
+      if (pt.vrot) pt.rot = (pt.rot || 0) + pt.vrot * dt;
       pt.life -= dt;
       if (pt.life <= 0) {
         const last = this.particles.pop();
@@ -1911,6 +1990,7 @@ export class RaceEngine {
       if (ai.errorCooldown > 0) ai.errorCooldown = Math.max(0, ai.errorCooldown - dt);
       if (ai.errorTimer > 0) ai.errorTimer = Math.max(0, ai.errorTimer - dt);
       if (ai.oilSlipTimer > 0) ai.oilSlipTimer = Math.max(0, ai.oilSlipTimer - dt);
+      if (ai.hitTimer > 0) ai.hitTimer = Math.max(0, ai.hitTimer - dt);
       if (ai.pitCooldown > 0) ai.pitCooldown = Math.max(0, ai.pitCooldown - dt);
       if (ai.freshTireTimer > 0) ai.freshTireTimer = Math.max(0, ai.freshTireTimer - dt);
       if (ai.slingshotTimer > 0) ai.slingshotTimer = Math.max(0, ai.slingshotTimer - dt);
