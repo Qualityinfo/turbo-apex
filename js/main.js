@@ -16,6 +16,7 @@ import {
   PAINT_DEFS,
   CAREER_EVENTS,
   CAREER_RANKS,
+  CAREER_SPONSORS,
   getUpgradedCar,
 } from './config.js';
 import { buildSpriteBank, createCarSprite, createSideCarSprite, createPlayerCarSpriteSet, createDriverPortrait } from './sprites.js';
@@ -158,13 +159,14 @@ class TurboApexApp {
           unlockedChapter: Math.max(0, Math.min(CAREER_EVENTS.length - 1, saved.unlockedChapter)),
           stars: saved.stars || {},
           claimedFirstWin: saved.claimedFirstWin || {},
+          sponsorId: saved.sponsorId || CAREER_SPONSORS[0].id,
           pilot: { ...defaultPilot, ...(saved.pilot || {}) },
         };
       }
     } catch {
       // ignore storage errors
     }
-    return { unlockedChapter: 0, stars: {}, claimedFirstWin: {}, pilot: defaultPilot };
+    return { unlockedChapter: 0, stars: {}, claimedFirstWin: {}, sponsorId: CAREER_SPONSORS[0].id, pilot: defaultPilot };
   }
 
   saveCareer() {
@@ -1553,6 +1555,28 @@ class TurboApexApp {
     if (rivalNameEl) rivalNameEl.textContent = activeEv.rivalName;
     if (rivalQuoteEl) rivalQuoteEl.textContent = `"${activeEv.rivalQuote}"`;
 
+    // Render Sponsor Contract Selector
+    const spList = document.getElementById('career-sponsor-list');
+    if (spList) {
+      const curSp = this.career.sponsorId || CAREER_SPONSORS[0].id;
+      spList.innerHTML = '';
+      for (const sp of CAREER_SPONSORS) {
+        const btn = document.createElement('button');
+        btn.className = `sponsor-chip ${sp.id === curSp ? 'active' : ''}`;
+        btn.style.setProperty('--sp-col', sp.color);
+        btn.innerHTML = `
+          <b>${sp.icon} ${sp.name} (+${sp.bonus})</b>
+          <span>Meta: ${sp.goalText}</span>
+        `;
+        btn.addEventListener('click', () => {
+          this.career.sponsorId = sp.id;
+          this.saveCareer();
+          this.openCareerScreen();
+        });
+        spList.appendChild(btn);
+      }
+    }
+
     this.showScreen('career');
   }
 
@@ -2067,9 +2091,13 @@ class TurboApexApp {
       }
       this.saveCareer();
 
+      const sponsor = CAREER_SPONSORS.find((s) => s.id === this.career.sponsorId) || CAREER_SPONSORS[0];
+      const sponsorMet = sponsor && sponsor.check(tel, pos);
+      const sponsorBonus = sponsorMet ? sponsor.bonus : 0;
+
       const baseCash = RACE_REWARDS[Math.min(pos - 1, RACE_REWARDS.length - 1)] || 300;
       const careerBonus = isFirstWin ? ev.firstWinBonus : 0;
-      const earned = baseCash + careerBonus;
+      const earned = baseCash + careerBonus + sponsorBonus;
       this.garage.credits += earned;
       this.saveGarage();
 
@@ -2105,11 +2133,14 @@ class TurboApexApp {
         rewardEl.className = 'reward-banner';
         telEl.insertAdjacentElement('afterend', rewardEl);
       }
+      const spStatus = sponsorMet
+        ? `✅ ${sponsor.icon} ${sponsor.name}: +${sponsorBonus} CR`
+        : `🤝 ${sponsor.icon} ${sponsor.name}: Meta não atingida (${sponsor.goalText})`;
       rewardEl.textContent = unlockedLegend
-        ? `🏆 LENDA DESBLOQUEADA: SOLARIS HYPER (354 KM/H) NA GARAGEM! • Saldo: ${this.garage.credits} CR`
+        ? `🏆 SOLARIS HYPER DESBLOQUEADO! • ${spStatus} • Saldo: ${this.garage.credits} CR`
         : isFirstWin
-        ? `🎉 Bônus de 1ª Vitória: +${careerBonus} CR • Saldo: ${this.garage.credits} CR`
-        : `💰 Saldo da Garagem: ${this.garage.credits} CR`;
+        ? `🎉 1ª Vitória: +${careerBonus} CR • ${spStatus} • Saldo: ${this.garage.credits} CR`
+        : `${spStatus} • Saldo: ${this.garage.credits} CR`;
 
       document.getElementById('res-standings-wrap').classList.add('hidden');
       document.getElementById('btn-res-next').textContent = passed ? '👑 MAPA DA CARREIRA →' : '👑 VOLTAR À CARREIRA';

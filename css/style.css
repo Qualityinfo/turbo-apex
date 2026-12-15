@@ -2005,6 +2005,62 @@ kbd {
   font-weight: 700;
 }
 
+.career-sponsor-strip {
+  width: 100%;
+  max-width: 780px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border-radius: 5px;
+  background: rgba(8, 14, 30, 0.88);
+  border: 1px solid #334a85;
+}
+
+.career-sponsor-list {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  flex: 1;
+}
+
+.sponsor-chip {
+  font-family: inherit;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 4px 7px;
+  border-radius: 4px;
+  border: 1.5px solid #2b3c6e;
+  background: rgba(13, 20, 42, 0.9);
+  color: #cbd5e1;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.12s, background 0.12s, transform 0.08s;
+}
+
+.sponsor-chip:hover {
+  border-color: #7ca4ff;
+  transform: translateY(-1px);
+}
+
+.sponsor-chip.active {
+  border-color: var(--sp-col, #ffcc00);
+  background: rgba(24, 36, 72, 0.96);
+  box-shadow: 0 0 8px rgba(0, 229, 255, 0.18);
+}
+
+.sponsor-chip b {
+  font-size: 9.5px;
+  color: var(--sp-col, #ffcc00);
+}
+
+.sponsor-chip span {
+  font-size: 8.5px;
+  color: #cbd5e1;
+}
+
 .pcr-legend {
   padding: 4px 12px !important;
   font-size: 10px !important;

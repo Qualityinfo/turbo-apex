@@ -730,3 +730,42 @@ export const CAREER_RANKS = [
   { minStars: 14, label: 'MESTRE DO APEX' },
   { minStars: 18, label: '👑 LENDA APEX' },
 ];
+
+export const CAREER_SPONSORS = [
+  {
+    id: 'turbo_oil',
+    name: 'TURBO OIL',
+    icon: '🛢️',
+    color: '#facc15',
+    goalText: '0 colisões',
+    bonus: 450,
+    check: (tel) => (tel.collisions || 0) === 0,
+  },
+  {
+    id: 'neon_drift',
+    name: 'NEON DRIFT',
+    icon: '💨',
+    color: '#e879f9',
+    goalText: '4s+ em Drift',
+    bonus: 400,
+    check: (tel) => (tel.driftTime || 0) >= 4.0,
+  },
+  {
+    id: 'apex_turbo',
+    name: 'APEX TURBO',
+    icon: '⚡',
+    color: '#00e5ff',
+    goalText: '3+ ultrapassagens',
+    bonus: 400,
+    check: (tel) => (tel.overtakes || 0) >= 3,
+  },
+  {
+    id: 'max_speed',
+    name: 'MAX SPEED',
+    icon: '🏁',
+    color: '#32ff7e',
+    goalText: '240+ km/h e Top 3',
+    bonus: 500,
+    check: (tel, pos) => (tel.maxKmh || 0) >= 240 && pos <= 3,
+  },
+];
