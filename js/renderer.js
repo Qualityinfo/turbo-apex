@@ -510,16 +510,16 @@ export class GameRenderer {
           }
 
           // Projected collision sparks & impact flash on AI cars when bumped!
-          if (car.hitTimer > 0) {
-            const hFrac = Math.min(1, car.hitTimer / 0.35);
-            const r = Math.max(4, destW * 0.24 * (1.2 - hFrac * 0.4));
+          if (car.hitTimer > 0 && isFinite(spriteX) && isFinite(sy)) {
+            const hFrac = Math.max(0, Math.min(1, car.hitTimer / 0.35));
+            const r = Math.max(4, Math.min(90, destW * 0.24 * (1.2 - hFrac * 0.4)));
             ctx.strokeStyle = `rgba(250, 204, 21, ${hFrac * 0.9})`;
             ctx.lineWidth = 2;
             ctx.beginPath();
-            ctx.arc(spriteX, sy - destH * 0.45, r, 0, Math.PI * 2);
+            ctx.arc(clampCoord(spriteX, -200, CANVAS_WIDTH + 200), clampCoord(sy - destH * 0.45, -200, CANVAS_HEIGHT + 200), r, 0, Math.PI * 2);
             ctx.stroke();
             ctx.fillStyle = '#ffffff';
-            const spSz = Math.max(2, Math.round(destW * 0.05));
+            const spSz = Math.max(2, Math.min(14, Math.round(destW * 0.05)));
             const tt = this.now * 0.04;
             ctx.fillRect(Math.round(spriteX + Math.cos(tt) * r), Math.round(sy - destH * 0.45 + Math.sin(tt) * r * 0.6), spSz, spSz);
             ctx.fillRect(Math.round(spriteX - Math.cos(tt * 1.3) * r), Math.round(sy - destH * 0.5 - Math.sin(tt * 1.3) * r * 0.6), spSz, spSz);
@@ -546,46 +546,48 @@ export class GameRenderer {
 
     // 7. Particles (streaking metallic sparks, spinning car debris, impact smoke, drift sparks, dust)
     for (const pt of engine.particles) {
-      const alpha = Math.max(0, Math.min(1, pt.life / pt.maxLife));
+      if (!isFinite(pt.x) || !isFinite(pt.y) || pt.x < -80 || pt.x > CANVAS_WIDTH + 80 || pt.y < -80 || pt.y > CANVAS_HEIGHT + 80) continue;
+      const alpha = Math.max(0, Math.min(1, pt.life / (pt.maxLife || 0.3)));
       ctx.globalAlpha = alpha;
       if (pt.kind === 'spark') {
-        // Fast metallic spark streak following velocity vector!
+        const tx = clampCoord(pt.x - (pt.vx || 0) * 0.032, -80, CANVAS_WIDTH + 80);
+        const ty = clampCoord(pt.y - (pt.vy || 0) * 0.032, -80, CANVAS_HEIGHT + 80);
         ctx.strokeStyle = pt.color;
-        ctx.lineWidth = Math.max(1.5, pt.size * 0.65);
+        ctx.lineWidth = Math.max(1.5, Math.min(4, (pt.size || 2) * 0.65));
         ctx.beginPath();
         ctx.moveTo(Math.round(pt.x), Math.round(pt.y));
-        ctx.lineTo(Math.round(pt.x - pt.vx * 0.032), Math.round(pt.y - pt.vy * 0.032));
+        ctx.lineTo(Math.round(tx), Math.round(ty));
         ctx.stroke();
       } else if (pt.kind === 'debris') {
-        // Spinning 16-bit painted car debris shard
         ctx.save();
         ctx.translate(Math.round(pt.x), Math.round(pt.y));
         ctx.rotate(pt.rot || 0);
         ctx.fillStyle = pt.color;
-        const s = Math.round(pt.size);
+        const s = Math.max(2, Math.min(10, Math.round(pt.size || 3)));
         ctx.fillRect(-s / 2, -s / 3, s, Math.max(2, Math.round(s * 0.65)));
         ctx.restore();
       } else if (pt.kind === 'smoke') {
         ctx.fillStyle = pt.color;
-        const r = pt.size * (1.45 - alpha * 0.55);
+        const r = Math.max(1.5, Math.min(22, (pt.size || 5) * (1.45 - alpha * 0.55)));
         ctx.beginPath();
         ctx.arc(Math.round(pt.x), Math.round(pt.y), r, 0, Math.PI * 2);
         ctx.fill();
       } else {
         ctx.fillStyle = pt.color;
-        ctx.fillRect(Math.round(pt.x), Math.round(pt.y), Math.round(pt.size), Math.round(pt.size));
+        const s = Math.max(1, Math.min(14, Math.round(pt.size || 3)));
+        ctx.fillRect(Math.round(pt.x), Math.round(pt.y), s, s);
       }
     }
 
-    // 7B. 16-bit Collision Shockwave Rings & Arcade Impact Starbursts!
+    // 7B. 16-bit Collision Shockwave Rings & Arcade Impact Starbursts (clamped Skia-safe radii!)
     if (engine.impactFx && engine.impactFx.length > 0) {
       for (const fx of engine.impactFx) {
-        const frac = Math.max(0, fx.life / fx.maxLife);
+        if (!isFinite(fx.x) || !isFinite(fx.y)) continue;
+        const frac = Math.max(0, Math.min(1, fx.life / (fx.maxLife || 0.25)));
         const prog = 1 - frac;
-        const maxR = 26 + fx.severity * 32;
-        const ringR = 8 + prog * maxR;
+        const maxR = Math.min(68, 26 + (fx.severity || 0.5) * 32);
+        const ringR = Math.max(2, 8 + prog * maxR);
 
-        // Expanding shockwave ring
         ctx.globalAlpha = frac * 0.85;
         ctx.strokeStyle = prog < 0.35 ? '#ffffff' : '#facc15';
         ctx.lineWidth = Math.max(1.5, 4 * frac);
@@ -593,9 +595,8 @@ export class GameRenderer {
         ctx.arc(Math.round(fx.x), Math.round(fx.y), ringR, 0, Math.PI * 2);
         ctx.stroke();
 
-        // Crisp 8-ray 16-bit arcade impact starburst flash
         if (frac > 0.3) {
-          const starR = (14 + fx.severity * 16) * frac;
+          const starR = Math.max(4, Math.min(44, (14 + (fx.severity || 0.5) * 16) * frac));
           ctx.strokeStyle = '#ffffff';
           ctx.lineWidth = 2.2;
           ctx.beginPath();
@@ -607,7 +608,7 @@ export class GameRenderer {
           ctx.stroke();
           ctx.fillStyle = '#fef08a';
           ctx.beginPath();
-          ctx.arc(Math.round(fx.x), Math.round(fx.y), 5 + fx.severity * 4, 0, Math.PI * 2);
+          ctx.arc(Math.round(fx.x), Math.round(fx.y), Math.max(2, Math.min(12, 5 + (fx.severity || 0.5) * 4)), 0, Math.PI * 2);
           ctx.fill();
         }
       }

@@ -586,7 +586,8 @@ export class RaceEngine {
   }
 
   update(dt, input, input2 = null) {
-    if (!this.track || this.phase === 'idle') return;
+    if (!this.track || this.phase === 'idle' || !Number.isFinite(dt) || dt <= 0) return;
+    if (dt > 0.05) dt = 0.05; // Hard timestep guard prevents physics explosion after tab switches!
 
     const p = this.player;
     const phys = this.carDef.physics;
@@ -1770,7 +1771,8 @@ export class RaceEngine {
 
             const impactX = isRearOrFront ? 320 + pushDir * -14 : 320 + pushDir * -46;
             const impactY = isRearOrFront ? (diffZ > 0 ? 294 : 332) : 316;
-            // Shockwave ring + 16-bit starburst at exact contact point!
+            // Shockwave ring + 16-bit starburst at exact contact point (capped at 8 simultaneous FX)!
+            if (this.impactFx.length >= 8) this.impactFx.shift();
             this.impactFx.push({
               x: impactX,
               y: impactY,
@@ -1930,6 +1932,8 @@ export class RaceEngine {
     if (!isFinite(p.z)) p.z = 0;
     if (!isFinite(p.speed)) p.speed = 0;
     if (!isFinite(p.latVel)) p.latVel = 0;
+    if (!isFinite(p.rpm)) p.rpm = IDLE_RPM;
+    if (!isFinite(p.frontLoad)) p.frontLoad = 0;
 
     // --- ENGINE AUDIO (driven by real RPM, Gear & Tunnel resonance) ---
     this.audio.updateEngine(
