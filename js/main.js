@@ -14,6 +14,7 @@ import {
   UPGRADE_DEFS,
   COMPONENT_DEFS,
   PAINT_DEFS,
+  CAREER_LEAGUES,
   CAREER_EVENTS,
   CAREER_RANKS,
   CAREER_SPONSORS,
@@ -65,6 +66,7 @@ class TurboApexApp {
     this.garage = this.loadGarage();
     this.career = this.loadCareer();
     this.selectedCareerIdx = Math.min(this.career.unlockedChapter, CAREER_EVENTS.length - 1);
+    this.selectedLeagueIdx = Math.floor(this.selectedCareerIdx / 6);
     this.activeCareerEvent = null;
     this.garageReturnScreen = 'title';
     this.garageCarIdx = 0;
@@ -707,6 +709,19 @@ class TurboApexApp {
       this.saveCareer();
       this.openCareerScreen();
     });
+    document.querySelectorAll('#career-league-tabs .gsec-tab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const lgIdx = Number(btn.dataset.league) || 0;
+        this.selectedLeagueIdx = lgIdx;
+        const lg = CAREER_LEAGUES[lgIdx];
+        if (lg && (this.selectedCareerIdx < lg.startIdx || this.selectedCareerIdx > lg.endIdx)) {
+          const bestInLeague = Math.min(this.career.unlockedChapter, lg.endIdx);
+          if (bestInLeague >= lg.startIdx) this.selectedCareerIdx = bestInLeague;
+          else this.selectedCareerIdx = lg.startIdx;
+        }
+        this.openCareerScreen();
+      });
+    });
     this.bindPilotCreatorUI();
     this.bindDialogueUI();
 
@@ -861,6 +876,7 @@ class TurboApexApp {
       if (this.mode === 'career') {
         if (this.selectedCareerIdx + 1 <= this.career.unlockedChapter && this.selectedCareerIdx + 1 < CAREER_EVENTS.length) {
           this.selectedCareerIdx++;
+          this.selectedLeagueIdx = Math.floor(this.selectedCareerIdx / 6);
         }
         this.openCareerScreen();
         return;
@@ -1602,26 +1618,37 @@ class TurboApexApp {
     if (pNameEl) pNameEl.textContent = pilot.name || 'PILOTO';
     if (pTraitEl) pTraitEl.textContent = this.getPilotTraitLabel(pilot.trait);
 
-    // Update 16-Bit News Ticker & League Reputation Rank (#7 -> #1!)
+    // Update 16-Bit News Ticker & League Reputation Rank (#19 -> #1!)
     const completedCount = CAREER_EVENTS.filter((ev) => (this.career.stars[ev.id] || 0) > 0).length;
     const newsIdx = Math.min(CAREER_NEWS.length - 1, completedCount);
     const newsEl = document.getElementById('career-news-text');
     const repEl = document.getElementById('career-rep-rank');
     if (newsEl) newsEl.textContent = CAREER_NEWS[newsIdx].replace('{PILOT}', pilot.name || 'PILOTO');
-    if (repEl) repEl.textContent = `RANKING LIGA: #${Math.max(1, 7 - completedCount)}/7`;
+    if (repEl) repEl.textContent = `RANKING LIGA: #${Math.max(1, CAREER_EVENTS.length + 1 - completedCount)}/${CAREER_EVENTS.length + 1}`;
 
     const rawCar = CARS[this.selectedCarIdx] || CARS[0];
     const carChip = document.getElementById('career-car-chip');
     if (carChip) carChip.textContent = `${rawCar.name} • ${rawCar.maxKmh} KM/H`;
 
-    if (this.selectedCareerIdx > this.career.unlockedChapter) {
+    if (!isLegend && this.selectedCareerIdx > this.career.unlockedChapter) {
       this.selectedCareerIdx = this.career.unlockedChapter;
     }
 
+    // Update 3 League Tabs highlight & lock indicator
+    document.querySelectorAll('#career-league-tabs .gsec-tab').forEach((btn) => {
+      const lgIdx = Number(btn.dataset.league) || 0;
+      const lg = CAREER_LEAGUES[lgIdx];
+      const lgUnlocked = isLegend || this.career.unlockedChapter >= lg.startIdx;
+      btn.classList.toggle('active', lgIdx === this.selectedLeagueIdx);
+      btn.textContent = `${lgUnlocked ? '' : '🔒 '}${lg.name} (${lg.rangeLabel})`;
+    });
+
+    const curLeague = CAREER_LEAGUES[this.selectedLeagueIdx] || CAREER_LEAGUES[0];
     const grid = document.getElementById('career-grid');
     if (grid) {
       grid.innerHTML = '';
-      CAREER_EVENTS.forEach((ev, idx) => {
+      for (let idx = curLeague.startIdx; idx <= curLeague.endIdx && idx < CAREER_EVENTS.length; idx++) {
+        const ev = CAREER_EVENTS[idx];
         const unlocked = isLegend ? true : idx <= this.career.unlockedChapter;
         const stars = activeStarsMap[ev.id] || 0;
         const tr = ev.useDriftTrack ? DRIFT_TRACK : (TRACKS[ev.trackIdx] || TRACKS[0]);
@@ -1638,6 +1665,11 @@ class TurboApexApp {
           ? '<span style="color:#32ff7e">✅ CONCLUÍDO</span>'
           : '<span style="color:#ffcc00">▶ PRÓXIMO</span>';
         const bonusShown = isLegend ? ev.firstWinBonus * 2 : ev.firstWinBonus;
+        const carRewardBadge = ev.unlockCarId === 'solaris'
+          ? '<span style="color:#facc15;font-size:9px;font-weight:900">🏆 SOLARIS</span>'
+          : ev.unlockCarId === 'kitsune'
+          ? '<span style="color:#f472b6;font-size:9px;font-weight:900">🦊 KITSUNE</span>'
+          : `<span style="color:#94a3b8;font-size:9px">+${ev.xpReward || 150} XP</span>`;
 
         card.innerHTML = `
           <div class="career-card-top">
@@ -1652,7 +1684,7 @@ class TurboApexApp {
           </div>
           <div class="career-meta-row">
             <span>${statusTag}</span>
-            ${ev.unlockCarId ? '<span style="color:#facc15;font-size:9px;font-weight:900">🏆 SOLARIS</span>' : `<span style="color:#94a3b8;font-size:9px">+${ev.xpReward || 150} XP</span>`}
+            ${carRewardBadge}
           </div>
         `;
 
@@ -1662,7 +1694,7 @@ class TurboApexApp {
           this.openCareerScreen();
         });
         grid.appendChild(card);
-      });
+      }
     }
 
     const activeEv = CAREER_EVENTS[this.selectedCareerIdx] || CAREER_EVENTS[0];
@@ -2237,7 +2269,7 @@ class TurboApexApp {
           this.garage.unlockedCars.push(ev.unlockCarId);
           unlockedLegend = true;
         }
-        if (ev.chapter === 6 && !this.career.legendUnlocked) {
+        if (ev.chapter === CAREER_EVENTS.length && !this.career.legendUnlocked) {
           this.career.legendUnlocked = true;
           unlockedLegendModeNow = true;
         }
@@ -2298,8 +2330,11 @@ class TurboApexApp {
       const spStatus = sponsorMet
         ? `✅ ${sponsor.icon} ${sponsor.name}: +${Math.round(sponsorBonus * legendMult * perkCrMult)} CR`
         : `🤝 ${sponsor.icon} ${sponsor.name}: Meta não atingida`;
-      rewardEl.textContent = unlockedLegend || unlockedLegendModeNow
-        ? `🏆 SOLARIS HYPER + 🔥 MODO LENDA (2× CR) DESBLOQUEADOS! • Saldo: ${this.garage.credits} CR`
+      const unlockedCarName = ev.unlockCarId ? (CARS.find((c) => c.id === ev.unlockCarId)?.name || ev.unlockCarId.toUpperCase()) : '';
+      rewardEl.textContent = unlockedLegendModeNow
+        ? `🏆 ${unlockedCarName || 'SOLARIS HYPER'} + 🔥 MODO LENDA (2× CR) DESBLOQUEADOS! • Saldo: ${this.garage.credits} CR`
+        : unlockedLegend
+        ? `🏆 CARRO LENDÁRIO DESBLOQUEADO: ${unlockedCarName}! • ${spStatus} • Saldo: ${this.garage.credits} CR`
         : `${spStatus} • Saldo: ${this.garage.credits} CR`;
 
       document.getElementById('res-standings-wrap').classList.add('hidden');

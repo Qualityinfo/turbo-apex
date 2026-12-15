@@ -2157,6 +2157,19 @@ kbd {
   color: #cbd5e1;
 }
 
+.career-league-tabs {
+  width: 100%;
+  max-width: 780px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.career-league-tabs .gsec-tab {
+  padding: 5px 8px;
+  font-size: 10px;
+}
+
 .pcr-legend {
   padding: 4px 12px !important;
   font-size: 10px !important;
