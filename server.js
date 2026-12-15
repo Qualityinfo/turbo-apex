@@ -11,7 +11,19 @@ const crypto = require('crypto');
 const PORT = Number(process.env.PORT) || 4173;
 const HTTPS_PORT = Number(process.env.HTTPS_PORT) || 4443;
 const ROOT = __dirname;
+const ROOT_PREFIX = path.resolve(ROOT) + path.sep;
 const MAX_WS_BUFFER = 64 * 1024; // 64 KB per-client frame buffer limit
+const MAX_WS_CLIENTS = 64;
+const MAX_ROOMS = 24;
+let activeWsClients = 0;
+
+// Keep server alive even on unexpected socket/client errors
+process.on('uncaughtException', (err) => {
+  console.error('[TURBO APEX 16] Uncaught exception (recovered):', err && err.message ? err.message : err);
+});
+process.on('unhandledRejection', (err) => {
+  console.error('[TURBO APEX 16] Unhandled rejection (recovered):', err);
+});
 
 const SECURITY_HEADERS = {
   'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws: wss:; frame-ancestors 'self'; base-uri 'self'",
@@ -338,7 +350,7 @@ function handleHttpRequest(req, res) {
   }
 
   const resolved = path.resolve(path.join(ROOT, relPath));
-  if (!resolved.startsWith(path.resolve(ROOT))) {
+  if (resolved !== path.resolve(ROOT) && !resolved.startsWith(ROOT_PREFIX)) {
     res.writeHead(403, SECURITY_HEADERS);
     res.end('Forbidden');
     return;
@@ -357,7 +369,12 @@ function handleHttpRequest(req, res) {
       'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
       'Cache-Control': isFresh ? 'no-store' : 'no-cache',
     });
-    fs.createReadStream(resolved).pipe(res);
+    const stream = fs.createReadStream(resolved);
+    stream.on('error', () => {
+      if (!res.headersSent) res.writeHead(500, SECURITY_HEADERS);
+      res.end();
+    });
+    stream.pipe(res);
   });
 }
 
@@ -365,10 +382,17 @@ function handleHttpRequest(req, res) {
 function attachWebSocketHandler(srv) {
   srv.on('upgrade', (req, socket) => {
     const key = req.headers['sec-websocket-key'];
-    if (!key) {
+    if (!key || activeWsClients >= MAX_WS_CLIENTS) {
       socket.destroy();
       return;
     }
+    activeWsClients++;
+    socket.setTimeout(90000, () => {
+      socket.destroy();
+    });
+    socket.once('close', () => {
+      activeWsClients = Math.max(0, activeWsClients - 1);
+    });
 
     const accept = crypto
       .createHash('sha1')

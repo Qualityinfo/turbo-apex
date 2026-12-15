@@ -3477,6 +3477,20 @@ class TurboApexApp {
   }
 }
 
+window.addEventListener('error', (ev) => {
+  console.error('[TURBO APEX 16] Global error recovered:', ev.message || ev.error);
+});
+window.addEventListener('unhandledrejection', (ev) => {
+  console.error('[TURBO APEX 16] Unhandled promise recovered:', ev.reason);
+  ev.preventDefault();
+});
+
 window.addEventListener('DOMContentLoaded', () => {
-  new TurboApexApp();
+  const app = new TurboApexApp();
+  // Release held keys on window blur so the car never gets stuck turning/accelerating on Alt+Tab!
+  window.addEventListener('blur', () => {
+    for (const k of Object.keys(app.input)) app.input[k] = false;
+    for (const k of Object.keys(app.input2)) app.input2[k] = false;
+    for (const k of Object.keys(app.touchInput)) app.touchInput[k] = false;
+  });
 });
