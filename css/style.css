@@ -2899,3 +2899,59 @@ kbd {
   color: #e2e8f0;
   line-height: 1.4;
 }
+
+/* --- Organized Career Action Toolbar & Balanced Pre-Race Controls --- */
+.career-top-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.career-toolbar {
+  width: 100%;
+  max-width: 780px;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+.career-tool-btn {
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.3px;
+  padding: 6px 6px;
+  border-radius: 5px;
+  border: 1.5px solid #334a85;
+  background: rgba(11, 18, 38, 0.92);
+  color: #f8fafc;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: transform 0.1s, filter 0.12s, background 0.12s;
+}
+.career-tool-btn:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.18);
+  background: rgba(20, 32, 66, 0.96);
+}
+.career-tool-btn.tool-gold { border-color: rgba(250, 204, 21, 0.7); color: #facc15; }
+.career-tool-btn.tool-purple { border-color: rgba(192, 132, 252, 0.7); color: #d8b4fe; }
+.career-tool-btn.tool-green { border-color: rgba(50, 255, 126, 0.7); color: #32ff7e; }
+.career-tool-btn.tool-emerald { border-color: rgba(52, 211, 153, 0.7); color: #6ee7b7; }
+.career-tool-btn.tool-cyan { border-color: rgba(0, 229, 255, 0.7); color: #38bdf8; }
+
+.prerace-setup {
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 14px !important;
+}
+#screen-career .screen-footer {
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}

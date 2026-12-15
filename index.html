@@ -284,13 +284,8 @@
               <h2 style="font-size:15px;">👑 <span id="career-pilot-name">PILOTO</span> — <span id="career-rank-label" style="color:#ffcc00">NOVATO</span></h2>
             </div>
           </div>
-          <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;justify-content:flex-end;">
+          <div class="career-top-pills">
             <button id="btn-career-legend" class="diff-btn pcr-sm legend-toggle-btn hidden" title="Alternar Temporada 2 (Modo Lenda 2× CR)">🔥 LENDA: OFF</button>
-            <button id="btn-open-hub" class="diff-btn pcr-sm" style="border-color:#facc15;color:#facc15;">🏆 TABELA</button>
-            <button id="btn-open-inbox" class="diff-btn pcr-sm" style="border-color:#c084fc;color:#c084fc;">📩 PADDOCK <span id="inbox-unread-badge" class="inbox-badge hidden">0</span></button>
-            <button id="btn-repair-car" class="diff-btn pcr-sm" style="border-color:#32ff7e;color:#32ff7e;" title="Condição do Carro Fixo — clique para revisar">🛠️ 100%</button>
-            <button id="btn-open-perks" class="diff-btn pcr-sm" style="border-color:#32ff7e;color:#32ff7e;">📈 PERKS <span id="career-lv-chip">NV.1</span></button>
-            <button id="btn-edit-pilot" class="diff-btn pcr-sm" style="border-color:#00e5ff;color:#00e5ff;">✏️ PILOTO</button>
             <div class="credits-pill" style="border-color:#ffcc00;color:#ffcc00;">⭐ <span id="career-stars-total">0</span>/54</div>
             <div class="credits-pill">💰 <span id="career-credits">500</span> CR</div>
           </div>
@@ -300,6 +295,15 @@
         <div class="career-news-ticker">
           <span id="career-news-text">📰 LIGA APEX: Novo desafiante entra no grid!</span>
           <span id="career-rep-rank" class="career-rep-pill">RANKING: #19/19</span>
+        </div>
+
+        <!-- Organized Paddock Action Toolbar (5 uniform aligned buttons) -->
+        <div class="career-toolbar">
+          <button id="btn-open-hub" class="career-tool-btn tool-gold">🏆 TABELA</button>
+          <button id="btn-open-inbox" class="career-tool-btn tool-purple">📩 PADDOCK <span id="inbox-unread-badge" class="inbox-badge hidden">0</span></button>
+          <button id="btn-repair-car" class="career-tool-btn tool-green" title="Condição do Carro Fixo — clique para revisar">🛠️ 100%</button>
+          <button id="btn-open-perks" class="career-tool-btn tool-emerald">📈 PERKS <span id="career-lv-chip">NV.1</span></button>
+          <button id="btn-edit-pilot" class="career-tool-btn tool-cyan">✏️ PILOTO</button>
         </div>
 
         <!-- 3 Progressive League Tabs (6 Chapters per League = 18 Chapters Total!) -->
