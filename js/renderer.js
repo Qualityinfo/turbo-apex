@@ -506,7 +506,7 @@ export class GameRenderer {
     }
 
     // 5. Slipstream / Slingshot / Nitro / Extreme High-Speed (> 265 km/h) kinetic lines & adrenaline vignette
-    const curKmh = Math.min(engine.maxPlayerKmh, Math.round((p.speed / 12600) * 295));
+    const curKmh = Math.min(engine.maxPlayerKmh + (p.nitroSpeedBonusKmh || 0), Math.round((p.speed / 12600) * 295));
     if (showHud && (curKmh >= 265 || p.slipstream > 0.25 || p.slingshotTimer > 0 || p.nitroTimer > 0 || p.driftBoostTimer > 0)) {
       this.renderSpeedLines(ctx, p, curKmh);
     }
@@ -793,7 +793,7 @@ export class GameRenderer {
     ctx.fillRect(42, offsetY + 42, Math.round((96 * Math.max(0, Math.min(100, p.tires))) / 100), 7);
 
     // Bottom-right compact telemetry: Speed, Gear, Nitro
-    const kmh = Math.min(maxKmh, Math.round((p.speed / 12600) * 295));
+    const kmh = Math.min(maxKmh + (p.nitroSpeedBonusKmh || 0), Math.round((p.speed / 12600) * 295));
     const bx = CANVAS_WIDTH - 122;
     const by = offsetY + 124;
     ctx.fillStyle = 'rgba(8, 12, 26, 0.84)';
@@ -1786,8 +1786,8 @@ export class GameRenderer {
     ctx.fillStyle = '#9aa7c7';
     ctx.fillText(engine.gearboxMode === 'manual' ? 'MAN' : 'AUTO', gx + 17, gy + 32);
 
-    // Speed readout
-    const kmh = Math.min(engine.maxPlayerKmh, Math.round((p.speed / 12600) * 295));
+    // Speed readout (reflects cumulative +5 km/h per Nitro activation!)
+    const kmh = Math.min(engine.maxPlayerKmh + (p.nitroSpeedBonusKmh || 0), Math.round((p.speed / 12600) * 295));
     ctx.textAlign = 'right';
     ctx.font = 'bold 26px monospace';
     ctx.fillStyle = p.nitroTimer > 0 ? '#00e5ff' : p.driftBoostTimer > 0 ? '#facc15' : '#ffffff';

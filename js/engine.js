@@ -66,6 +66,7 @@ export class RaceEngine {
       // Nitro
       nitroCharges: 3,
       nitroTimer: 0,
+      nitroSpeedBonusKmh: 0,
 
       // Drift (3-tier charge + smooth counter-steer slip angle + Drift Challenge scoring)
       drifting: false,
@@ -496,12 +497,13 @@ export class RaceEngine {
       }
     }
 
-    // --- NITRO ACTIVATION (disabled if out of fuel, tire blown, or pitting) ---
+    // --- NITRO ACTIVATION (disabled if out of fuel, tire blown, or pitting; stacks +5 km/h max speed each use!) ---
     if (isRacing && input.nitro && p.nitroCharges > 0 && p.nitroTimer <= 0 && p.speed > 1500 && p.fuel > 0 && !p.tireBlown && !p.pitting) {
       p.nitroCharges--;
       p.nitroTimer = phys.nitroDuration;
+      p.nitroSpeedBonusKmh = (p.nitroSpeedBonusKmh || 0) + 5;
       this.audio.playBoost(1.1);
-      this.triggerBanner('NITRO TURBO!', '#00e5ff', 1.2);
+      this.triggerBanner(`NITRO TURBO! (+${p.nitroSpeedBonusKmh} KM/H)`, '#00e5ff', 1.25);
     }
     if (p.nitroTimer > 0) p.nitroTimer = Math.max(0, p.nitroTimer - dt);
     if (p.driftBoostTimer > 0) p.driftBoostTimer = Math.max(0, p.driftBoostTimer - dt);
@@ -806,7 +808,9 @@ export class RaceEngine {
     }
 
     // --- EFFECTIVE TOP SPEED & REALISTIC ACCELERATION (RPM curve + Gear Torque + Aero Drag + Slope) ---
-    let currentMaxSpeed = phys.maxSpeed;
+    const effectiveMaxKmh = this.maxPlayerKmh + (p.nitroSpeedBonusKmh || 0);
+    const effectiveMaxSpeed = kmhToSpeed(effectiveMaxKmh);
+    let currentMaxSpeed = Math.min(effectiveMaxSpeed, phys.maxSpeed + kmhToSpeed(p.nitroSpeedBonusKmh || 0));
 
     // Smooth continuous bell-shaped RPM torque curve (peaks around 6200-7600 RPM)
     const rpmPeakDist = (p.rpm - 6800) / 3600;
@@ -819,10 +823,10 @@ export class RaceEngine {
     let currentAccel = phys.accel * torqueMult * gearMult;
 
     if (p.nitroTimer > 0) {
-      currentMaxSpeed = this.maxPlayerSpeed;
+      currentMaxSpeed = effectiveMaxSpeed;
       currentAccel = phys.accel * (phys.nitroAccelMult || 2.1) * Math.max(0.85, torqueMult) * Math.max(0.85, gearMult);
     } else if (p.driftBoostTimer > 0) {
-      currentMaxSpeed = Math.min(this.maxPlayerSpeed, phys.maxSpeed * (p.driftBoostPower || phys.driftBoost));
+      currentMaxSpeed = Math.min(effectiveMaxSpeed, currentMaxSpeed * (p.driftBoostPower || phys.driftBoost));
       currentAccel = phys.accel * (1.45 + (p.driftBoostPower - 1.15) * 1.2) * Math.max(0.85, torqueMult) * Math.max(0.85, gearMult);
     }
 
@@ -837,8 +841,8 @@ export class RaceEngine {
       currentMaxSpeed = Math.min(currentMaxSpeed, gearMaxSpeed);
     }
 
-    // Hard cap player speed at the chosen car's speed limit (247 - 354 km/h)
-    currentMaxSpeed = Math.min(currentMaxSpeed, this.maxPlayerSpeed);
+    // Hard cap player speed at the chosen car's speed limit + cumulative Nitro +5 km/h bonuses
+    currentMaxSpeed = Math.min(currentMaxSpeed, effectiveMaxSpeed);
 
     // Out of fuel -> Limp Mode (~85 km/h); Blown tires -> ~115 km/h; Critical damage -> ~125 km/h
     if (p.fuel <= 0) {
@@ -916,7 +920,7 @@ export class RaceEngine {
       // Smooth decay back down after nitro/drift boost ends
       p.speed -= phys.accel * 0.85 * dt;
     }
-    p.speed = clamp(p.speed, 0, this.maxPlayerSpeed);
+    p.speed = clamp(p.speed, 0, effectiveMaxSpeed);
 
     // Smooth longitudinal suspension pitch (squat under accel/nitro, lift under braking)
     const targetPitch = p.braking ? -1.0 : p.nitroTimer > 0 ? 1.2 : input.up && isRacing ? 0.55 : 0;
@@ -1446,7 +1450,7 @@ export class RaceEngine {
         p.posPopTimer = 0.45;
       }
       p.prevPosition = rank;
-      const curKmh = Math.min(this.maxPlayerKmh, Math.round((p.speed / 12600) * 295));
+      const curKmh = Math.min(this.maxPlayerKmh + (p.nitroSpeedBonusKmh || 0), Math.round((p.speed / 12600) * 295));
       if (curKmh > p.telemetry.maxKmh) p.telemetry.maxKmh = curKmh;
 
       // Lap-based Knockout Elimination check
@@ -2072,12 +2076,13 @@ export class RaceEngine {
       p.bannerDuration = Math.max(0.2, dur);
     };
 
-    // Nitro
+    // Nitro (+5 km/h max speed each use!)
     if (p2Active && input.nitro && p.nitroCharges > 0 && p.nitroTimer <= 0 && p.speed > 1500 && p.fuel > 0 && !p.tireBlown && !p.pitting) {
       p.nitroCharges--;
       p.nitroTimer = phys.nitroDuration;
+      p.nitroSpeedBonusKmh = (p.nitroSpeedBonusKmh || 0) + 5;
       this.audio.playBoost(1.15);
-      triggerP2Banner('P2 NITRO!', '#00e5ff', 1.0);
+      triggerP2Banner(`P2 NITRO! (+${p.nitroSpeedBonusKmh} KM/H)`, '#00e5ff', 1.1);
     }
 
     // Pit-Stop (instant stop inside either Pit Box!)
@@ -2229,13 +2234,14 @@ export class RaceEngine {
     if (p.shiftCutTimer > 0) torqueMult *= 0.28;
     if (p.shiftBoostTimer > 0) torqueMult *= phys.shiftBoostMult || 1.25;
 
-    let currentMaxSpeed = phys.maxSpeed;
+    const effectiveMax2Speed = kmhToSpeed(this.maxPlayer2Kmh + (p.nitroSpeedBonusKmh || 0));
+    let currentMaxSpeed = Math.min(effectiveMax2Speed, phys.maxSpeed + kmhToSpeed(p.nitroSpeedBonusKmh || 0));
     let currentAccel = phys.accel * torqueMult * gearMult;
     if (p.nitroTimer > 0) {
-      currentMaxSpeed = this.maxPlayer2Speed;
+      currentMaxSpeed = effectiveMax2Speed;
       currentAccel = phys.accel * (phys.nitroAccelMult || 2.1) * Math.max(0.85, torqueMult) * Math.max(0.85, gearMult);
     } else if (p.driftBoostTimer > 0) {
-      currentMaxSpeed = Math.min(this.maxPlayer2Speed, phys.maxSpeed * (p.driftBoostPower || phys.driftBoost));
+      currentMaxSpeed = Math.min(effectiveMax2Speed, currentMaxSpeed * (p.driftBoostPower || phys.driftBoost));
       currentAccel = phys.accel * 1.55 * Math.max(0.85, torqueMult) * Math.max(0.85, gearMult);
     }
     if (p.slipstream > 0.2 || p.slingshotTimer > 0) {
@@ -2246,7 +2252,7 @@ export class RaceEngine {
     if (this.gearboxMode === 'manual' && p.gear < MAX_GEARS) {
       currentMaxSpeed = Math.min(currentMaxSpeed, gearMaxSpeed);
     }
-    currentMaxSpeed = Math.min(currentMaxSpeed, this.maxPlayer2Speed);
+    currentMaxSpeed = Math.min(currentMaxSpeed, effectiveMax2Speed);
     if (p.fuel <= 0) { currentMaxSpeed = Math.min(currentMaxSpeed, kmhToSpeed(85)); currentAccel *= 0.55; }
     else if (p.tireBlown) { currentMaxSpeed = Math.min(currentMaxSpeed, kmhToSpeed(115)); currentAccel *= 0.65; }
     else if (p.criticalDamage) { currentMaxSpeed = Math.min(currentMaxSpeed, kmhToSpeed(125)); currentAccel *= 0.62; }
@@ -2280,7 +2286,7 @@ export class RaceEngine {
       p.speed = Math.max(p.speed - phys.accel * 0.6 * dt, 3000);
     }
     if (p.speed > currentMaxSpeed) p.speed -= phys.accel * (p.offRoad ? 1.4 : 0.85) * dt;
-    p.speed = clamp(p.speed, 0, this.maxPlayer2Speed);
+    p.speed = clamp(p.speed, 0, effectiveMax2Speed);
 
     // Steering & Subtle 3-Tier Drift
     const rawSteer = p.pitting || !p2Active ? 0 : (input.right ? 1 : 0) - (input.left ? 1 : 0);
