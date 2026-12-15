@@ -161,6 +161,7 @@ export class RaceEngine {
       posPopTimer: 0,
       posPopUp: true,
       accelPitch: 0, // -1 (braking dive) .. +1 (acceleration squat)
+      frontLoad: 0, // -0.25 (rear squat) .. +0.40 (front dive under braking/lift-off)
       finished: false,
       finishTime: 0,
     };
@@ -1098,34 +1099,49 @@ export class RaceEngine {
       currentMaxSpeed = Math.min(currentMaxSpeed, phys.maxSpeed * capMult);
     }
 
-    // Aerodynamic drag (grows with v^2, cut by Slipstream & Slingshot, tuned by Garage Downforce!) & hill slope gravity
+    // Aerodynamic drag (v^2), rolling resistance, fuel mass load & hill slope gravity + crest/compression suspension!
     const speedFrac = clamp(p.speed / Math.max(1, this.maxPlayerSpeed), 0, 1.1);
     const activeDraft = Math.max(p.slipstream, p.slingshotTimer > 0 ? 0.9 : 0);
-    const aeroDrag = phys.accel * 0.42 * (phys.aeroDragMult || 1.0) * speedFrac * speedFrac * (1 - activeDraft * 0.48);
-    const slope = clamp((playerSeg.p2.world.y - playerSeg.p1.world.y) / SEGMENT_LENGTH, -0.35, 0.35);
-    const slopeAccel = -slope * 1350;
+    const fuelMassMult = 1 - ((p.fuel - 50) / 50) * 0.032; // lighter fuel tank = crisper acceleration & agility!
+    const isWetSurface = !p.inTunnel && (this.weatherType === 'rain' || this.weatherType === 'snow');
+    const wetTractionPenalty = isWetSurface ? this.weatherIntensity * 0.12 * (compound.wetPenalty ?? 1.0) : 0;
+    const tempTractionBonus = p.tireTemp >= 80 && p.tireTemp <= 106 ? 1.04 : p.tireTemp > 114 ? 0.94 : p.tireTemp < 70 ? 0.96 : 1.0;
+    const tractionMult = clamp((1 - wetTractionPenalty) * tempTractionBonus * fuelMassMult, 0.72, 1.08);
 
-    // Subtle tire scrub when cornering very hard at high speed (realistic understeer resistance)
-    const cornerScrub = !p.drifting && Math.abs(p.steer) > 0.65 && Math.abs(playerSeg.curve) > 2.2
-      ? phys.accel * 0.10 * speedFrac
+    const aeroDrag = phys.accel * 0.40 * (phys.aeroDragMult || 1.0) * speedFrac * speedFrac * (1 - activeDraft * 0.48);
+    const rollingDrag = phys.accel * (0.045 + (p.offRoad ? 0.14 * offRoadDepth : p.onCurb ? 0.025 : 0)) * Math.min(1, speedFrac * 3.5);
+    const nextSeg = segs[(playerSeg.index + 1) % segCount];
+    const slope = clamp((playerSeg.p2.world.y - playerSeg.p1.world.y) / SEGMENT_LENGTH, -0.35, 0.35);
+    const nextSlope = clamp((nextSeg.p2.world.y - nextSeg.p1.world.y) / SEGMENT_LENGTH, -0.35, 0.35);
+    // Vertical suspension load: negative slopeDelta = hill crest (car gets light); positive = valley compression (+grip!)
+    const crestLoad = clamp(1 - (nextSlope - slope) * 1.45, 0.88, 1.14);
+    const slopeAccel = -slope * 1380;
+
+    // Smooth tire scrub when cornering very hard at high speed (traction circle understeer resistance)
+    const cornerScrub = !p.drifting && Math.abs(p.steer) > 0.62 && Math.abs(playerSeg.curve) > 2.0
+      ? phys.accel * 0.095 * speedFrac * Math.abs(p.steer)
       : 0;
 
-    // --- LONGITUDINAL PHYSICS ---
+    // --- LONGITUDINAL PHYSICS (Weight Transfer, Progressive Braking, Rolling & Aero Drag) ---
     p.braking = p1Active && ((input.down && p.speed > 500) || p.pitting);
+    const targetFrontLoad = p.braking ? 0.38 : !input.up && speedRatio > 0.35 ? 0.16 : input.up && isRacing ? -0.18 : 0;
+    p.frontLoad += (targetFrontLoad - p.frontLoad) * Math.min(1, dt * 8.5);
+
     if (p1Active && !p.pitting) {
       if (input.up) {
-        const netAccel = Math.max(phys.accel * 0.14, currentAccel - aeroDrag - cornerScrub) + slopeAccel;
+        const effectiveDrive = currentAccel * tractionMult;
+        const netAccel = Math.max(phys.accel * 0.14, effectiveDrive - aeroDrag - rollingDrag - cornerScrub) + slopeAccel;
         p.speed += netAccel * dt;
       } else if (input.down) {
-        const brakeWear = p.tireBlown ? 0.6 : p.tires < 30 ? 0.8 : 1.0;
-        const isSlipperyWeather = this.weatherType === 'rain' || this.weatherType === 'snow';
-        const wetBrake = p.inTunnel || !isSlipperyWeather ? 1.0 : 1 - this.weatherIntensity * 0.14;
-        // Progressive braking: strong initial bite at high speed, smooth controllable modulation at low speed
-        const progressiveBrake = 0.78 + speedFrac * 0.34;
-        p.speed -= (phys.braking * progressiveBrake * brakeWear * wetBrake + aeroDrag * 0.85) * dt;
+        const brakeWear = p.tireBlown ? 0.58 : p.tires < 30 ? 0.78 : 1.0;
+        const wetBrake = !isWetSurface ? 1.0 : 1 - this.weatherIntensity * 0.18 * (compound.wetPenalty ?? 1.0);
+        // Progressive braking: strong initial aerodynamic + mechanical bite at high speed, smooth modulation at low speed
+        const progressiveBrake = 0.76 + speedFrac * 0.36;
+        p.speed -= (phys.braking * progressiveBrake * brakeWear * wetBrake * fuelMassMult + aeroDrag * 0.88 + rollingDrag) * dt;
       } else {
-        // Smooth natural engine braking + aerodynamic coasting
-        p.speed -= (phys.accel * 0.16 + aeroDrag * 1.15 + cornerScrub - slopeAccel) * dt;
+        // Natural engine braking (stronger in lower gears) + aerodynamic & rolling coasting
+        const engBrake = phys.accel * (0.12 + (MAX_GEARS - p.gear) * 0.015);
+        p.speed -= (engBrake + aeroDrag * 1.12 + rollingDrag + cornerScrub - slopeAccel) * dt;
       }
     } else if (!isRacing) {
       // Auto coast after finish
@@ -1140,27 +1156,27 @@ export class RaceEngine {
     }
     p.speed = clamp(p.speed, 0, effectiveMaxSpeed);
 
-    // Smooth longitudinal suspension pitch (squat under accel/nitro, lift under braking)
-    const targetPitch = p.braking ? -1.0 : p.nitroTimer > 0 ? 1.2 : input.up && isRacing ? 0.55 : 0;
-    p.accelPitch += (targetPitch - p.accelPitch) * Math.min(1, dt * 9);
+    // Smooth longitudinal suspension pitch (squat under accel/nitro, nose dive under braking)
+    const targetPitch = p.braking ? -1.05 : p.nitroTimer > 0 ? 1.2 : input.up && isRacing ? 0.55 : 0;
+    p.accelPitch += (targetPitch - p.accelPitch) * Math.min(1, dt * 9.5);
 
     // --- PROGRESSIVE SPEED-SENSITIVE STEERING & 3-TIER DRIFT SYSTEM ---
     const rawSteer = p.pitting ? 0 : (input.right ? 1 : 0) - (input.left ? 1 : 0);
 
     // Smooth analog-like steering ramp: light taps = micro-corrections; hold = full authority; crisp re-center
     if (rawSteer !== 0) {
-      const rampRate = Math.sign(rawSteer) !== Math.sign(p.steerInput) && p.steerInput !== 0 ? 15.0 : 7.5;
+      const rampRate = Math.sign(rawSteer) !== Math.sign(p.steerInput) && p.steerInput !== 0 ? 16.0 : 8.2;
       p.steerInput += (rawSteer - p.steerInput) * Math.min(1, dt * rampRate);
     } else {
-      p.steerInput += (0 - p.steerInput) * Math.min(1, dt * 14.0);
+      p.steerInput += (0 - p.steerInput) * Math.min(1, dt * 15.0);
       if (Math.abs(p.steerInput) < 0.01) p.steerInput = 0;
     }
 
-    // Nonlinear curve for fine high-speed precision + trail-braking front bite + speed stability
-    const curvedSteer = Math.sign(p.steerInput) * Math.pow(Math.abs(p.steerInput), 1.3);
-    const trailBrakeBonus = p.braking && speedRatio > 0.35 ? 1.14 : 1.0;
-    const highSpeedDamp = 1.04 - clamp(speedRatio, 0, 1.1) * 0.20;
-    const steerFactor = phys.handling * trailBrakeBonus * highSpeedDamp * Math.min(1, speedRatio * 1.4);
+    // Nonlinear steering curve + dynamic frontLoad turn-in (trail-braking & lift-off oversteer bite!) + speed stability
+    const curvedSteer = Math.sign(p.steerInput) * Math.pow(Math.abs(p.steerInput), 1.26);
+    const weightTurnBonus = 1 + clamp(p.frontLoad, -0.15, 0.38) * 0.42; // braking/lifting sharpens front turn-in!
+    const highSpeedDamp = 1.05 - clamp(speedRatio, 0, 1.1) * 0.21;
+    const steerFactor = phys.handling * weightTurnBonus * fuelMassMult * highSpeedDamp * Math.min(1, speedRatio * 1.45);
 
     if (isRacing && input.drift && speedRatio > 0.38 && !p.offRoad && !p.pitting && !p.tireBlown) {
       if (!p.drifting && rawSteer !== 0) {
@@ -1237,22 +1253,23 @@ export class RaceEngine {
         this.audio.playRefuelTick(0.35 + nextTier * 0.25);
       }
 
-      // Smooth, subtle slip angle & gentle corner carving (never yanks off-road!)
-      const targetAngle = p.driftDir * (intoCorner ? 0.72 : counterSteer ? 0.22 : 0.48);
-      p.driftAngle += (targetAngle - p.driftAngle) * Math.min(1, dt * 6.5);
+      // Smooth, organic slip angle & corner carving (responsive counter-steer keeps car glued to your chosen line!)
+      const targetAngle = p.driftDir * (intoCorner ? 0.70 : counterSteer ? 0.18 : 0.45);
+      p.driftAngle += (targetAngle - p.driftAngle) * Math.min(1, dt * 7.2);
 
       const driftTurn = intoCorner
-        ? p.driftDir * 0.92
+        ? p.driftDir * 0.90
         : counterSteer
-        ? p.driftDir * 0.08
-        : p.driftDir * 0.52;
+        ? p.driftDir * 0.04
+        : p.driftDir * 0.48;
       const targetLatVel = driftTurn * steerFactor;
-      p.latVel += (targetLatVel - p.latVel) * Math.min(1, dt * 8.5);
+      p.latVel += (targetLatVel - p.latVel) * Math.min(1, dt * 9.5);
       p.x += p.latVel * dt;
       p.steer = clamp(p.driftAngle, -1, 1);
 
-      // Very light speed scrub during drift so corner flow stays smooth
-      p.speed = Math.max(2200, p.speed - phys.accel * 0.07 * dt);
+      // Progressive speed scrub during drift (lighter when counter-steering cleanly, stronger when deep into apex)
+      const driftScrub = intoCorner ? 0.075 : counterSteer ? 0.035 : 0.055;
+      p.speed = Math.max(2200, p.speed - phys.accel * driftScrub * dt);
 
       // Emit layered tire smoke + tier-colored sparks
       if (Math.random() < 0.85) {
@@ -1333,19 +1350,27 @@ export class RaceEngine {
       p.bumpVelX = 0;
     }
 
-    // Centrifugal force: accounts for Tire Compound, Tire Temperature grip window & Weight Transfer!
+    // Centrifugal force: accounts for Tire Compound, Tire Temperature, Weight Transfer, Hill Crests & Curbs!
     const gripMult = (phys.gripMult || 1) * (compound.gripMult || 1);
-    const tireTempGrip = p.tireTemp >= 80 && p.tireTemp <= 106 ? 0.94 : p.tireTemp > 112 ? 1.12 : p.tireTemp < 72 ? 1.07 : 1.0;
-    const throttleUndersteer = input.up && !p.braking && Math.abs(playerSeg.curve) > 2.6 && speedRatio > 0.72 ? 1.06 : 1.0;
+    const tireTempGrip = p.tireTemp >= 80 && p.tireTemp <= 106 ? 0.93 : p.tireTemp > 112 ? 1.12 : p.tireTemp < 72 ? 1.07 : 1.0;
+    // Traction circle: full throttle in sharp corners pushes front wide; lifting throttle/braking tucks nose in!
+    const weightCentrifugal = 1 - clamp(p.frontLoad, -0.18, 0.35) * 0.22;
     const tireSlipMult = p.tireBlown ? 1.65 : p.tires < 30 ? 1.28 : 1.0;
     const isSlippery = this.weatherType === 'rain' || this.weatherType === 'snow';
     const weatherSlipMult = p.inTunnel || !isSlippery ? 1.0 : 1 + this.weatherIntensity * 0.24 * (compound.wetPenalty ?? 1.0);
-    const insideCurbBite = p.onCurb && Math.sign(p.x) === Math.sign(playerSeg.curve) ? 0.92 : 1.0;
+    // Inside apex curb grips (-10%); outside exit curb mildly unsettles (+8% + subtle tactile vibration)
+    const isInsideCurb = p.onCurb && Math.sign(p.x) === Math.sign(playerSeg.curve);
+    const isOutsideCurb = p.onCurb && Math.abs(playerSeg.curve) > 1.2 && Math.sign(p.x) === -Math.sign(playerSeg.curve);
+    const curbMult = isInsideCurb ? 0.90 : isOutsideCurb ? 1.08 : 1.0;
+    if (isOutsideCurb && speedRatio > 0.65 && this.shakeTimer <= 0.02) {
+      this.shakeTimer = 0.05;
+      this.shakeIntensity = 0.9;
+    }
     const oilCentrifugal = p.oilSlipTimer > 0 ? 1.26 : 1.0;
-    // Subtle aerodynamic downforce stabilizes high-speed sweeping corners without feeling rail-locked
-    const aeroDownforce = 1 - clamp((speedRatio - 0.65) * 0.14, 0, 0.08);
+    // Aerodynamic downforce + hill crest/valley vertical suspension load!
+    const aeroDownforce = 1 - clamp((speedRatio - 0.60) * 0.16, 0, 0.095);
     const centrifugal =
-      (p.drifting ? 0.20 : 0.35) * gripMult * tireTempGrip * throttleUndersteer * aeroDownforce * tireSlipMult * weatherSlipMult * oilCentrifugal * insideCurbBite * this.difficulty.centrifugalMult * speedRatio * speedRatio * playerSeg.curve;
+      (p.drifting ? 0.20 : 0.35) * gripMult * tireTempGrip * weightCentrifugal * crestLoad * aeroDownforce * tireSlipMult * weatherSlipMult * oilCentrifugal * curbMult * this.difficulty.centrifugalMult * speedRatio * speedRatio * playerSeg.curve;
     p.x -= centrifugal * dt;
 
     // Physical Pit Wall barrier on the divided Pit Lane straight (prevents phasing through the concrete divider!)
@@ -2628,17 +2653,26 @@ export class RaceEngine {
     }
 
     const speedFrac = clamp(p.speed / Math.max(1, this.maxPlayer2Speed), 0, 1.1);
-    const aeroDrag = phys.accel * 0.42 * speedFrac * speedFrac * (1 - Math.max(p.slipstream, p.slingshotTimer > 0 ? 0.9 : 0) * 0.48);
-    const slopeAccel = -clamp((seg.p2.world.y - seg.p1.world.y) / SEGMENT_LENGTH, -0.35, 0.35) * 1350;
+    const fuelMassMult = 1 - ((p.fuel - 50) / 50) * 0.032;
+    const aeroDrag = phys.accel * 0.40 * (phys.aeroDragMult || 1.0) * speedFrac * speedFrac * (1 - Math.max(p.slipstream, p.slingshotTimer > 0 ? 0.9 : 0) * 0.48);
+    const rollingDrag = phys.accel * (0.045 + (p.offRoad ? 0.14 * offRoadDepth : p.onCurb ? 0.025 : 0)) * Math.min(1, speedFrac * 3.5);
+    const slope = clamp((seg.p2.world.y - seg.p1.world.y) / SEGMENT_LENGTH, -0.35, 0.35);
+    const nextSeg2 = this.track.segments[(seg.index + 1) % this.track.segments.length];
+    const nextSlope2 = clamp((nextSeg2.p2.world.y - nextSeg2.p1.world.y) / SEGMENT_LENGTH, -0.35, 0.35);
+    const crestLoad2 = clamp(1 - (nextSlope2 - slope) * 1.45, 0.88, 1.14);
+    const slopeAccel = -slope * 1380;
 
     p.braking = p2Active && ((input.down && p.speed > 500) || p.pitting);
+    const targetFront2 = p.braking ? 0.38 : !input.up && speedRatio > 0.35 ? 0.16 : input.up && p2Active ? -0.18 : 0;
+    p.frontLoad = (p.frontLoad || 0) + (targetFront2 - (p.frontLoad || 0)) * Math.min(1, dt * 8.5);
     if (p2Active && !p.pitting) {
       if (input.up) {
-        p.speed += (Math.max(phys.accel * 0.14, currentAccel - aeroDrag) + slopeAccel) * dt;
+        p.speed += (Math.max(phys.accel * 0.14, currentAccel * fuelMassMult - aeroDrag - rollingDrag) + slopeAccel) * dt;
       } else if (input.down) {
-        p.speed -= (phys.braking * (0.78 + speedFrac * 0.34) + aeroDrag * 0.85) * dt;
+        p.speed -= (phys.braking * (0.76 + speedFrac * 0.36) * fuelMassMult + aeroDrag * 0.88 + rollingDrag) * dt;
       } else {
-        p.speed -= (phys.accel * 0.16 + aeroDrag * 1.15 - slopeAccel) * dt;
+        const engBrake = phys.accel * (0.12 + (MAX_GEARS - p.gear) * 0.015);
+        p.speed -= (engBrake + aeroDrag * 1.12 + rollingDrag - slopeAccel) * dt;
       }
     } else if (!p2Active) {
       p.speed = Math.max(p.speed - phys.accel * 0.6 * dt, 3000);
@@ -2649,13 +2683,14 @@ export class RaceEngine {
     // Steering & Subtle 3-Tier Drift
     const rawSteer = p.pitting || !p2Active ? 0 : (input.right ? 1 : 0) - (input.left ? 1 : 0);
     if (rawSteer !== 0) {
-      const rampRate = Math.sign(rawSteer) !== Math.sign(p.steerInput) && p.steerInput !== 0 ? 15.0 : 7.5;
+      const rampRate = Math.sign(rawSteer) !== Math.sign(p.steerInput) && p.steerInput !== 0 ? 16.0 : 8.2;
       p.steerInput += (rawSteer - p.steerInput) * Math.min(1, dt * rampRate);
     } else {
-      p.steerInput += (0 - p.steerInput) * Math.min(1, dt * 14.0);
+      p.steerInput += (0 - p.steerInput) * Math.min(1, dt * 15.0);
     }
-    const curvedSteer = Math.sign(p.steerInput) * Math.pow(Math.abs(p.steerInput), 1.3);
-    const steerFactor = phys.handling * (p.braking && speedRatio > 0.35 ? 1.14 : 1.0) * (1.04 - clamp(speedRatio, 0, 1.1) * 0.20) * Math.min(1, speedRatio * 1.4);
+    const curvedSteer = Math.sign(p.steerInput) * Math.pow(Math.abs(p.steerInput), 1.26);
+    const weightTurn2 = 1 + clamp(p.frontLoad || 0, -0.15, 0.38) * 0.42;
+    const steerFactor = phys.handling * weightTurn2 * fuelMassMult * (1.05 - clamp(speedRatio, 0, 1.1) * 0.21) * Math.min(1, speedRatio * 1.45);
 
     if (p2Active && input.drift && speedRatio > 0.38 && !p.offRoad && !p.pitting && !p.tireBlown) {
       if (!p.drifting && rawSteer !== 0) {
@@ -2711,8 +2746,12 @@ export class RaceEngine {
       p.bumpVelX = 0;
     }
 
-    const aeroDownforce = 1 - clamp((speedRatio - 0.65) * 0.14, 0, 0.08);
-    const centrifugal = (p.drifting ? 0.20 : 0.35) * (phys.gripMult || 1) * aeroDownforce * (p.oilSlipTimer > 0 ? 1.26 : 1.0) * this.difficulty.centrifugalMult * speedRatio * speedRatio * seg.curve;
+    const aeroDownforce = 1 - clamp((speedRatio - 0.60) * 0.16, 0, 0.095);
+    const weightCent2 = 1 - clamp(p.frontLoad || 0, -0.18, 0.35) * 0.22;
+    const isInCurb2 = p.onCurb && Math.sign(p.x) === Math.sign(seg.curve);
+    const isOutCurb2 = p.onCurb && Math.abs(seg.curve) > 1.2 && Math.sign(p.x) === -Math.sign(seg.curve);
+    const curbMult2 = isInCurb2 ? 0.90 : isOutCurb2 ? 1.08 : 1.0;
+    const centrifugal = (p.drifting ? 0.20 : 0.35) * (phys.gripMult || 1) * weightCent2 * crestLoad2 * aeroDownforce * curbMult2 * (p.oilSlipTimer > 0 ? 1.26 : 1.0) * this.difficulty.centrifugalMult * speedRatio * speedRatio * seg.curve;
     p.x -= centrifugal * dt;
 
     if (seg.pitPhase === 'lane' && !p.pitting) {
