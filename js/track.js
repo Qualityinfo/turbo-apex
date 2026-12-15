@@ -134,6 +134,43 @@ export function buildTrack(trackConfig) {
     addCurve(65, -5.4, 22);
     addSCurve(55, 4.8, -14);
     addCurve(60, -4.6, 12);
+  } else if (trackConfig.id === 'harbor') {
+    // Exclusive League 1 Map: Bayside Harbor — fast waterfront straights, dockside chicanes & sweeping quay bends
+    addStraight(55);
+    addCurve(65, 3.2, 8);
+    addSCurve(50, 3.8, -8);
+    addStraight(65);
+    addCurve(75, -3.5, 14);
+    addHill(45, -14);
+    addCurve(60, 4.0, 6);
+    addStraight(55);
+    addSCurve(55, -3.6, -6);
+    addCurve(65, 3.0, 0);
+  } else if (trackConfig.id === 'bridge') {
+    // Exclusive League 2 Map: Cyber Bridge — sweeping elevated suspension deck climbs, plunges & high-speed night bends
+    addHill(60, 44);
+    addCurve(65, -4.4, 12);
+    addStraight(65);
+    addHill(55, -38);
+    addSCurve(55, 4.8, 16);
+    addStraight(50);
+    addCurve(70, -5.0, -20);
+    addHill(55, 36);
+    addCurve(65, 4.6, -32);
+    addStraight(50);
+  } else if (trackConfig.id === 'citadel') {
+    // Exclusive League 3 Finale Map: Apex Citadel — ultimate high-speed technical roller-coaster!
+    addHill(55, 50);
+    addSCurve(50, 5.4, -22);
+    addStraight(45);
+    addCurve(65, -5.8, 26);
+    addHill(50, -44);
+    addSCurve(55, -5.5, 20);
+    addCurve(65, 5.6, -28);
+    addStraight(50);
+    addHill(50, 42);
+    addCurve(60, -5.4, -36);
+    addSCurve(50, 5.0, 12);
   } else {
     // volcano: extreme climbs, plunging drops & tight volcanic switchbacks!
     addHill(55, 46);

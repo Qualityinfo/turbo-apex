@@ -14,6 +14,7 @@ import {
   UPGRADE_DEFS,
   COMPONENT_DEFS,
   PAINT_DEFS,
+  CAREER_EXCLUSIVE_TRACKS,
   CAREER_LEAGUES,
   CAREER_EVENTS,
   CAREER_RANKS,
@@ -173,6 +174,7 @@ class TurboApexApp {
           legendUnlocked: !!saved.legendUnlocked,
           legendMode: !!saved.legendMode,
           legendStars: saved.legendStars || {},
+          difficultyIdx: typeof saved.difficultyIdx === 'number' ? Math.max(0, Math.min(2, saved.difficultyIdx)) : 1,
         };
       }
     } catch {
@@ -191,6 +193,7 @@ class TurboApexApp {
       legendUnlocked: false,
       legendMode: false,
       legendStars: {},
+      difficultyIdx: 1,
     };
   }
 
@@ -719,6 +722,13 @@ class TurboApexApp {
           if (bestInLeague >= lg.startIdx) this.selectedCareerIdx = bestInLeague;
           else this.selectedCareerIdx = lg.startIdx;
         }
+        this.openCareerScreen();
+      });
+    });
+    document.querySelectorAll('#career-diff-buttons .diff-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.career.difficultyIdx = Number(btn.dataset.diff) || 0;
+        this.saveCareer();
         this.openCareerScreen();
       });
     });
@@ -1582,6 +1592,14 @@ class TurboApexApp {
     document.getElementById('screen-perks')?.classList.add('active');
   }
 
+  getCareerTrack(ev) {
+    if (ev.exclusiveTrackId && CAREER_EXCLUSIVE_TRACKS[ev.exclusiveTrackId]) {
+      return CAREER_EXCLUSIVE_TRACKS[ev.exclusiveTrackId];
+    }
+    if (ev.useDriftTrack) return DRIFT_TRACK;
+    return TRACKS[ev.trackIdx] || TRACKS[0];
+  }
+
   openCareerScreen() {
     this.mode = 'career';
     this.updateCreditBadges();
@@ -1643,6 +1661,13 @@ class TurboApexApp {
       btn.textContent = `${lgUnlocked ? '' : '🔒 '}${lg.name} (${lg.rangeLabel})`;
     });
 
+    // Sync Career Difficulty buttons (Legend Mode locks difficulty to Difícil)
+    const activeDiffIdx = isLegend ? 2 : (typeof this.career.difficultyIdx === 'number' ? this.career.difficultyIdx : 1);
+    document.querySelectorAll('#career-diff-buttons .diff-btn').forEach((btn) => {
+      btn.classList.toggle('active', Number(btn.dataset.diff) === activeDiffIdx);
+      btn.disabled = isLegend;
+    });
+
     const curLeague = CAREER_LEAGUES[this.selectedLeagueIdx] || CAREER_LEAGUES[0];
     const grid = document.getElementById('career-grid');
     if (grid) {
@@ -1651,10 +1676,13 @@ class TurboApexApp {
         const ev = CAREER_EVENTS[idx];
         const unlocked = isLegend ? true : idx <= this.career.unlockedChapter;
         const stars = activeStarsMap[ev.id] || 0;
-        const tr = ev.useDriftTrack ? DRIFT_TRACK : (TRACKS[ev.trackIdx] || TRACKS[0]);
-        const diff = DIFFICULTIES[isLegend ? 2 : ev.difficultyIdx] || DIFFICULTIES[1];
+        const tr = this.getCareerTrack(ev);
+        const diff = DIFFICULTIES[activeDiffIdx] || DIFFICULTIES[1];
         const card = document.createElement('div');
         card.className = `select-card career-card ${idx === this.selectedCareerIdx ? 'selected' : ''} ${unlocked ? '' : 'locked'} ${stars > 0 ? 'completed' : ''}`;
+        if (ev.exclusiveTrackId) {
+          card.style.borderColor = idx === this.selectedCareerIdx ? '#ffcc00' : '#f59e0b';
+        }
 
         const starStr = [1, 2, 3]
           .map((n) => `<span class="${n <= stars ? '' : 'off'}">★</span>`)
@@ -1664,19 +1692,21 @@ class TurboApexApp {
           : stars > 0
           ? '<span style="color:#32ff7e">✅ CONCLUÍDO</span>'
           : '<span style="color:#ffcc00">▶ PRÓXIMO</span>';
-        const bonusShown = isLegend ? ev.firstWinBonus * 2 : ev.firstWinBonus;
+        const diffMult = activeDiffIdx === 2 ? 1.4 : activeDiffIdx === 1 ? 1.2 : 1.0;
+        const bonusShown = Math.round(ev.firstWinBonus * diffMult * (isLegend ? 2 : 1));
         const carRewardBadge = ev.unlockCarId === 'solaris'
           ? '<span style="color:#facc15;font-size:9px;font-weight:900">🏆 SOLARIS</span>'
           : ev.unlockCarId === 'kitsune'
           ? '<span style="color:#f472b6;font-size:9px;font-weight:900">🦊 KITSUNE</span>'
           : `<span style="color:#94a3b8;font-size:9px">+${ev.xpReward || 150} XP</span>`;
+        const exclTag = ev.exclusiveTrackId ? ' <span style="color:#facc15;font-size:9px;">★ EXCLUSIVO</span>' : '';
 
         card.innerHTML = `
           <div class="career-card-top">
             <span style="color:#00e5ff">CAP.${ev.chapter} • ${ev.eventBadge || '🏁 CORRIDA'}</span>
             <span class="career-stars">${starStr}</span>
           </div>
-          <div class="card-title" style="font-size:12px;">${ev.title}</div>
+          <div class="card-title" style="font-size:12px;">${ev.title}${exclTag}</div>
           <div class="card-sub">${tr.name} • ${ev.laps}V • ${diff.label}</div>
           <div class="career-meta-row">
             <span>META: <b style="color:#ffcc00">${ev.targetLabel}</b></span>
@@ -1874,7 +1904,7 @@ class TurboApexApp {
     if (!ev) return;
     this.activeCareerEvent = ev;
     const isLegend = !!(this.career.legendUnlocked && this.career.legendMode);
-    const track = ev.useDriftTrack ? DRIFT_TRACK : (TRACKS[ev.trackIdx] || TRACKS[0]);
+    const track = this.getCareerTrack(ev);
     const baseCar = CARS[this.selectedCarIdx] || CARS[0];
     const baseCfgCar = this.getConfiguredCar(baseCar);
     // Apply custom Career Pilot Driving Style + Permanent Pilot Perks (strictly preserving car's maxKmh speed limit!)
@@ -1894,7 +1924,8 @@ class TurboApexApp {
       },
     };
     this.syncCarSprites(baseCar);
-    const difficulty = DIFFICULTIES[isLegend ? 2 : ev.difficultyIdx] || DIFFICULTIES[1];
+    const chosenDiffIdx = isLegend ? 2 : (typeof this.career.difficultyIdx === 'number' ? this.career.difficultyIdx : ev.difficultyIdx);
+    const difficulty = DIFFICULTIES[chosenDiffIdx] || DIFFICULTIES[1];
     const raceType =
       ev.eventType === 'elim'
         ? 'elimination'
@@ -2275,8 +2306,9 @@ class TurboApexApp {
         }
       }
 
-      // Award Pilot XP & check Level Up!
-      const xpGained = Math.round((ev.xpReward || 150) * (passed ? 1.0 : 0.45) * (isLegend ? 1.5 : 1.0));
+      // Award Pilot XP & CR scaled by chosen Career Difficulty (Fácil 1.0x | Médio 1.2x | Difícil 1.4x)
+      const diffMult = diff.id === 'hard' ? 1.4 : diff.id === 'medium' ? 1.2 : 1.0;
+      const xpGained = Math.round((ev.xpReward || 150) * (passed ? 1.0 : 0.45) * diffMult * (isLegend ? 1.5 : 1.0));
       const lvUps = this.awardCareerXP(xpGained);
       this.saveCareer();
 
@@ -2288,7 +2320,7 @@ class TurboApexApp {
       const careerBonus = isFirstWin ? ev.firstWinBonus : 0;
       const legendMult = isLegend ? 2.0 : 1.0;
       const perkCrMult = this.career.perks?.sponsor_pro ? 1.2 : 1.0;
-      const earned = Math.round((baseCash + careerBonus + sponsorBonus) * legendMult * perkCrMult);
+      const earned = Math.round((baseCash + careerBonus + sponsorBonus) * diffMult * legendMult * perkCrMult);
       this.garage.credits += earned;
       this.saveGarage();
 
