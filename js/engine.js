@@ -1836,11 +1836,6 @@ export class RaceEngine {
                 color: k % 2 === 0 ? 'rgba(226, 232, 240, 0.72)' : 'rgba(148, 163, 184, 0.62)',
               });
             }
-                maxLife: 0.40,
-                size: 2.5 + Math.random() * 2.5,
-                color: k % 2 === 0 ? '#ffcc00' : '#ff4d4d',
-              });
-            }
           }
           break;
         }
