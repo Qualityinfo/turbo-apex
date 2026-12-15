@@ -196,7 +196,8 @@ class TurboApexApp {
           sponsorId: saved.sponsorSigned ? (saved.sponsorId || CAREER_SPONSORS[0].id) : null,
           sponsorSigned: !!saved.sponsorSigned,
           sponsorGoalsMet: Number(saved.sponsorGoalsMet) || 0,
-          carChosen: !!saved.carChosen,
+          carId: saved.carId || null,
+          carChosen: !!(saved.carChosen && saved.carId),
           pilot: { ...defaultPilot, ...(saved.pilot || {}) },
           xp: Number(saved.xp) || 0,
           level: Math.max(1, Number(saved.level) || 1),
@@ -218,6 +219,7 @@ class TurboApexApp {
       sponsorId: null,
       sponsorSigned: false,
       sponsorGoalsMet: 0,
+      carId: null,
       carChosen: false,
       pilot: defaultPilot,
       xp: 0,
@@ -237,6 +239,14 @@ class TurboApexApp {
     } catch {
       // ignore storage quota errors
     }
+  }
+
+  getCareerCarIndex() {
+    if (this.career.carId) {
+      const idx = CARS.findIndex((c) => c.id === this.career.carId);
+      if (idx >= 0) return idx;
+    }
+    return this.selectedCarIdx || 0;
   }
 
   getCareerTotalStars() {
@@ -400,21 +410,24 @@ class TurboApexApp {
     const contentEl = document.getElementById('garage-content');
     contentEl.innerHTML = '';
 
-    // TAB 1: CARROS (Select or Unlock any of the 6 cars)
+    // TAB 1: CARROS (Select or Unlock any of the 6 cars; locked to fixed Career car when opened from Career!)
     if (this.garageTab === 'cars') {
+      const careerLocked = this.garageReturnScreen === 'career' && this.career.carChosen && !!this.career.carId;
+      const fixedCarIdx = careerLocked ? this.getCareerCarIndex() : -1;
       const grid = document.createElement('div');
       grid.className = 'garage-cars-grid';
       CARS.forEach((c, idx) => {
         const unlocked = this.isCarUnlocked(c);
         const cfgC = this.getConfiguredCar(c);
-        const isEquipped = unlocked && idx === this.selectedCarIdx;
+        const isEquipped = careerLocked ? idx === fixedCarIdx : (unlocked && idx === this.selectedCarIdx);
         const item = document.createElement('div');
         item.className = `garage-car-item ${isEquipped ? 'equipped' : ''}`;
+        if (careerLocked && !isEquipped) item.style.opacity = '0.52';
 
         const mini = document.createElement('div');
         mini.className = 'garage-car-mini';
         const sp = createSideCarSprite(cfgC.palette);
-        if (!unlocked) sp.style.opacity = '0.45';
+        if (!unlocked || (careerLocked && !isEquipped)) sp.style.opacity = '0.45';
         mini.appendChild(sp);
 
         const info = document.createElement('div');
@@ -425,8 +438,14 @@ class TurboApexApp {
         `;
 
         const btn = document.createElement('button');
-        btn.className = `garage-mini-btn ${isEquipped ? 'equipped-btn' : unlocked ? 'select-btn' : ''}`;
-        if (isEquipped) {
+        btn.className = `garage-mini-btn ${isEquipped ? 'equipped-btn' : unlocked && !careerLocked ? 'select-btn' : ''}`;
+        if (careerLocked && isEquipped) {
+          btn.textContent = '🔒 FIXO CARREIRA';
+          btn.disabled = true;
+        } else if (careerLocked) {
+          btn.textContent = '🔒 TRAVADO';
+          btn.disabled = true;
+        } else if (isEquipped) {
           btn.textContent = '✓ ATIVO';
         } else if (unlocked) {
           btn.textContent = 'USAR';
@@ -436,6 +455,7 @@ class TurboApexApp {
         }
         btn.addEventListener('click', (ev) => {
           ev.stopPropagation();
+          if (careerLocked) return;
           if (unlocked) {
             this.selectedCarIdx = idx;
             this.garageCarIdx = idx;
@@ -452,6 +472,7 @@ class TurboApexApp {
         });
 
         item.addEventListener('click', () => {
+          if (careerLocked) return;
           this.garageCarIdx = idx;
           if (unlocked) this.selectedCarIdx = idx;
           this.renderGarage();
@@ -869,7 +890,7 @@ class TurboApexApp {
 
     document.getElementById('btn-career-back')?.addEventListener('click', () => this.showScreen('title'));
     document.getElementById('btn-career-garage')?.addEventListener('click', () => {
-      this.openGarage('career', this.selectedCarIdx, 'parts');
+      this.openGarage('career', this.getCareerCarIndex(), 'parts');
     });
     document.getElementById('btn-career-start')?.addEventListener('click', () => {
       this.startCareerEvent(this.selectedCareerIdx);
@@ -974,6 +995,8 @@ class TurboApexApp {
     });
     document.getElementById('btn-car-next').addEventListener('click', () => {
       if (this.mode === 'career') {
+        const chosen = CARS[this.selectedCarIdx] || CARS[0];
+        this.career.carId = chosen.id;
         this.career.carChosen = true;
         this.saveCareer();
         this.renderTitleShowcase();
@@ -1695,9 +1718,9 @@ class TurboApexApp {
   openCareerCarSelect() {
     this.mode = 'career';
     const lbl = document.getElementById('car-mode-label');
-    if (lbl) lbl.textContent = 'CARREIRA • ESCOLHA SEU CARRO INICIAL';
+    if (lbl) lbl.textContent = 'CARREIRA • ESCOLHA SEU CARRO FIXO (PERMANENTE)';
     const nextBtn = document.getElementById('btn-car-next');
-    if (nextBtn) nextBtn.textContent = '✅ CONFIRMAR CARRO →';
+    if (nextBtn) nextBtn.textContent = '🔒 CONFIRMAR CARRO FIXO →';
     this.renderCarCards();
     this.showScreen('car');
   }
@@ -1839,9 +1862,9 @@ class TurboApexApp {
     if (newsEl) newsEl.textContent = CAREER_NEWS[newsIdx].replace('{PILOT}', pilot.name || 'PILOTO');
     if (repEl) repEl.textContent = `RANKING LIGA: #${Math.max(1, CAREER_EVENTS.length + 1 - completedCount)}/${CAREER_EVENTS.length + 1}`;
 
-    const rawCar = CARS[this.selectedCarIdx] || CARS[0];
+    const rawCar = CARS[this.getCareerCarIndex()] || CARS[0];
     const carChip = document.getElementById('career-car-chip');
-    if (carChip) carChip.textContent = `${rawCar.name} • ${rawCar.maxKmh} KM/H`;
+    if (carChip) carChip.textContent = `${this.career.carChosen ? '🔒 ' : ''}${rawCar.name}${this.career.carChosen ? ' (FIXO)' : ''} • ${rawCar.maxKmh} KM/H`;
 
     if (!isLegend && this.selectedCareerIdx > this.career.unlockedChapter) {
       this.selectedCareerIdx = this.career.unlockedChapter;
@@ -2337,6 +2360,10 @@ class TurboApexApp {
     const ev = CAREER_EVENTS[chapterIdx];
     if (!ev || chapterIdx > this.career.unlockedChapter) return;
     this.audio.init();
+    if (!this.career.carChosen || !this.career.carId) {
+      this.openCareerCarSelect();
+      return;
+    }
     if (!this.career.sponsorSigned || !this.career.sponsorId) {
       this.openSponsorsModal(() => this.startCareerEvent(chapterIdx, skipIntro));
       return;
@@ -2356,7 +2383,7 @@ class TurboApexApp {
     this.activeCareerEvent = ev;
     const isLegend = !!(this.career.legendUnlocked && this.career.legendMode);
     const track = this.getCareerTrack(ev);
-    const baseCar = CARS[this.selectedCarIdx] || CARS[0];
+    const baseCar = CARS[this.getCareerCarIndex()] || CARS[0];
     const baseCfgCar = this.getConfiguredCar(baseCar);
     // Apply custom Career Pilot Driving Style + Permanent Pilot Perks (strictly preserving car's maxKmh speed limit!)
     const trait = this.career.pilot?.trait || 'speed';
