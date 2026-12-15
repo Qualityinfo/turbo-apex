@@ -316,9 +316,10 @@
           </div>
         </div>
 
-        <div class="career-sponsor-strip">
-          <span class="pcr-mini-label">🤝 PATROCINADOR:</span>
-          <div id="career-sponsor-list" class="career-sponsor-list"></div>
+        <div class="career-sponsor-strip" id="career-sponsor-strip">
+          <span class="pcr-mini-label">🤝 PATROCINADOR FIXO:</span>
+          <div id="career-sponsor-summary" class="career-sponsor-summary"></div>
+          <button id="btn-open-sponsors" class="diff-btn pcr-sm" style="border-color:#facc15;color:#facc15;">📜 VER CONTRATOS</button>
         </div>
 
         <div class="screen-footer">
@@ -488,6 +489,21 @@
           <div class="modal-actions row">
             <button id="btn-pilot-save" class="retro-btn primary">✅ SALVAR PILOTO</button>
             <button id="btn-pilot-cancel" class="retro-btn ghost">CANCELAR</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- CAREER SPONSOR CONTRACTS MODAL (Fixed Official Sponsor) -->
+      <div id="screen-sponsors" class="overlay-screen modal-dim">
+        <div class="modal-box wide sponsor-modal-box">
+          <div class="step-tag" id="sponsor-modal-tag">CONTRATOS OFICIAIS • PATROCINADOR FIXO DA CARREIRA</div>
+          <h2 id="sponsor-modal-title">📜 ESCOLHA SEU CONTRATO DE PATROCÍNIO</h2>
+          <p id="sponsor-modal-sub" class="sponsor-modal-sub">
+            Atenção: ao assinar, este patrocinador será <b>FIXO</b> por toda a sua Carreira e você receberá o bônus de assinatura imediatamente!
+          </p>
+          <div id="sponsor-contracts-grid" class="sponsor-contracts-grid"></div>
+          <div class="modal-actions">
+            <button id="btn-sponsors-close" class="retro-btn ghost">FECHAR</button>
           </div>
         </div>
       </div>

@@ -193,7 +193,9 @@ class TurboApexApp {
           unlockedChapter: Math.max(0, Math.min(CAREER_EVENTS.length - 1, saved.unlockedChapter)),
           stars: saved.stars || {},
           claimedFirstWin: saved.claimedFirstWin || {},
-          sponsorId: saved.sponsorId || CAREER_SPONSORS[0].id,
+          sponsorId: saved.sponsorSigned ? (saved.sponsorId || CAREER_SPONSORS[0].id) : null,
+          sponsorSigned: !!saved.sponsorSigned,
+          sponsorGoalsMet: Number(saved.sponsorGoalsMet) || 0,
           pilot: { ...defaultPilot, ...(saved.pilot || {}) },
           xp: Number(saved.xp) || 0,
           level: Math.max(1, Number(saved.level) || 1),
@@ -212,7 +214,9 @@ class TurboApexApp {
       unlockedChapter: 0,
       stars: {},
       claimedFirstWin: {},
-      sponsorId: CAREER_SPONSORS[0].id,
+      sponsorId: null,
+      sponsorSigned: false,
+      sponsorGoalsMet: 0,
       pilot: defaultPilot,
       xp: 0,
       level: 1,
@@ -865,6 +869,13 @@ class TurboApexApp {
     });
     document.getElementById('btn-career-start')?.addEventListener('click', () => {
       this.startCareerEvent(this.selectedCareerIdx);
+    });
+    document.getElementById('btn-open-sponsors')?.addEventListener('click', () => {
+      this.audio.init();
+      this.openSponsorsModal();
+    });
+    document.getElementById('btn-sponsors-close')?.addEventListener('click', () => {
+      document.getElementById('screen-sponsors')?.classList.remove('active');
     });
 
     document.getElementById('btn-mode-championship').addEventListener('click', () => {
@@ -1886,29 +1897,109 @@ class TurboApexApp {
     if (rivalNameEl) rivalNameEl.textContent = activeEv.rivalName;
     if (rivalQuoteEl) rivalQuoteEl.textContent = `"${activeEv.rivalQuote}"`;
 
-    // Render Sponsor Contract Selector
-    const spList = document.getElementById('career-sponsor-list');
-    if (spList) {
-      const curSp = this.career.sponsorId || CAREER_SPONSORS[0].id;
-      spList.innerHTML = '';
-      for (const sp of CAREER_SPONSORS) {
-        const btn = document.createElement('button');
-        btn.className = `sponsor-chip ${sp.id === curSp ? 'active' : ''}`;
-        btn.style.setProperty('--sp-col', sp.color);
-        btn.innerHTML = `
-          <b>${sp.icon} ${sp.name} (+${sp.bonus})</b>
-          <span>Meta: ${sp.goalText}</span>
+    // Render Fixed Sponsor Contract Summary Bar
+    const spSummary = document.getElementById('career-sponsor-summary');
+    const spBtn = document.getElementById('btn-open-sponsors');
+    if (spSummary) {
+      if (this.career.sponsorSigned && this.career.sponsorId) {
+        const sp = CAREER_SPONSORS.find((s) => s.id === this.career.sponsorId) || CAREER_SPONSORS[0];
+        spSummary.innerHTML = `
+          <span class="sponsor-fixed-pill" style="--sp-col:${sp.color}">🔒 ${sp.icon} ${sp.name} (FIXO)</span>
+          <span>Meta: <b style="color:${sp.color}">${sp.goalText}</b> (+${sp.bonus} CR/prova)</span>
+          <span style="color:#94a3b8">• Metas cumpridas: <b style="color:#32ff7e">${this.career.sponsorGoalsMet || 0}</b></span>
         `;
-        btn.addEventListener('click', () => {
-          this.career.sponsorId = sp.id;
-          this.saveCareer();
-          this.openCareerScreen();
-        });
-        spList.appendChild(btn);
+        if (spBtn) spBtn.textContent = '📄 VER CONTRATO';
+      } else {
+        spSummary.innerHTML = `
+          <span class="sponsor-unsigned-alert">⚠️ Nenhum contrato assinado — escolha seu patrocinador fixo e receba bônus de assinatura!</span>
+        `;
+        if (spBtn) spBtn.textContent = '✍️ ESCOLHER CONTRATO';
       }
     }
 
     this.showScreen('career');
+  }
+
+  openSponsorsModal(onSignedCallback = null) {
+    const modal = document.getElementById('screen-sponsors');
+    const grid = document.getElementById('sponsor-contracts-grid');
+    const titleEl = document.getElementById('sponsor-modal-title');
+    const subEl = document.getElementById('sponsor-modal-sub');
+    if (!modal || !grid) return;
+
+    const isSigned = !!(this.career.sponsorSigned && this.career.sponsorId);
+    const activeId = this.career.sponsorId;
+
+    if (titleEl) {
+      titleEl.textContent = isSigned
+        ? '✅ CONTRATO OFICIAL ATIVO (PATROCINADOR FIXO)'
+        : '📜 ESCOLHA SEU CONTRATO DE PATROCÍNIO';
+    }
+    if (subEl) {
+      subEl.innerHTML = isSigned
+        ? 'Seu patrocinador oficial está <b>FIXO</b> por cláusula de exclusividade na Carreira. Cumpra a meta em cada corrida para receber o bônus!'
+        : 'Atenção: ao assinar, este patrocinador será <b>FIXO</b> por toda a sua Carreira e você receberá o <b>bônus de assinatura</b> imediatamente!';
+    }
+
+    grid.innerHTML = '';
+    for (const sp of CAREER_SPONSORS) {
+      const isMine = isSigned && sp.id === activeId;
+      const isLockedOther = isSigned && sp.id !== activeId;
+      const card = document.createElement('div');
+      card.className = `contract-card ${isMine ? 'signed' : ''} ${isLockedOther ? 'locked-other' : ''}`;
+      card.style.setProperty('--sp-col', sp.color);
+
+      const stampHtml = isMine
+        ? '<span class="contract-stamp">✓ CONTRATO FIXO</span>'
+        : isLockedOther
+        ? '<span class="contract-stamp" style="border-color:#64748b;color:#94a3b8;background:rgba(100,116,139,0.12)">🔒 INDISPONÍVEL</span>'
+        : `<span class="contract-stamp" style="border-color:${sp.color};color:${sp.color}">PROPOSTA</span>`;
+
+      card.innerHTML = `
+        <div class="contract-head">
+          <span class="contract-brand">${sp.icon} ${sp.name}</span>
+          ${stampHtml}
+        </div>
+        <div class="contract-tagline">"${sp.tagline}"</div>
+        <div class="contract-terms">
+          <span>💰 Luvas na Assinatura: <b style="color:#32ff7e">+${sp.signingBonus} CR</b></span>
+          <span>🎯 Meta por Corrida: <b>${sp.goalText}</b></span>
+          <span>🏆 Bônus por Meta: <b style="color:#00e5ff">+${sp.bonus} CR / prova</b></span>
+        </div>
+        <div class="contract-clause">📌 ${sp.clauseText}</div>
+      `;
+
+      const btn = document.createElement('button');
+      btn.className = 'contract-sign-btn';
+      if (isMine) {
+        btn.textContent = `🔒 PATROCINADOR FIXO ATIVO • ${this.career.sponsorGoalsMet || 0} METAS`;
+        btn.disabled = true;
+      } else if (isLockedOther) {
+        btn.textContent = '🔒 BLOQUEADO POR EXCLUSIVIDADE';
+        btn.disabled = true;
+      } else {
+        btn.textContent = `✍️ ASSINAR CONTRATO FIXO (+${sp.signingBonus} CR)`;
+        btn.addEventListener('click', () => {
+          this.career.sponsorId = sp.id;
+          this.career.sponsorSigned = true;
+          this.career.sponsorGoalsMet = 0;
+          this.garage.credits += sp.signingBonus;
+          this.saveCareer();
+          this.saveGarage();
+          this.audio.playLapFanfare(true);
+          modal.classList.remove('active');
+          this.openCareerScreen();
+          if (typeof onSignedCallback === 'function') {
+            onSignedCallback();
+          }
+        });
+      }
+
+      card.appendChild(btn);
+      grid.appendChild(card);
+    }
+
+    modal.classList.add('active');
   }
 
   bindDialogueUI() {
@@ -2043,6 +2134,10 @@ class TurboApexApp {
     const ev = CAREER_EVENTS[chapterIdx];
     if (!ev || chapterIdx > this.career.unlockedChapter) return;
     this.audio.init();
+    if (!this.career.sponsorSigned || !this.career.sponsorId) {
+      this.openSponsorsModal(() => this.startCareerEvent(chapterIdx, skipIntro));
+      return;
+    }
     this.mode = 'career';
     this.selectedCareerIdx = chapterIdx;
     if (!skipIntro) {
@@ -2522,6 +2617,10 @@ class TurboApexApp {
       const sponsor = CAREER_SPONSORS.find((s) => s.id === this.career.sponsorId) || CAREER_SPONSORS[0];
       const sponsorMet = sponsor && sponsor.check(tel, pos);
       const sponsorBonus = sponsorMet ? sponsor.bonus : 0;
+      if (sponsorMet) {
+        this.career.sponsorGoalsMet = (this.career.sponsorGoalsMet || 0) + 1;
+        this.saveCareer();
+      }
 
       const baseCash = ev.eventType === 'drift' ? (passed ? 900 : 300) : (RACE_REWARDS[Math.min(pos - 1, RACE_REWARDS.length - 1)] || 300);
       const careerBonus = isFirstWin ? ev.firstWinBonus : 0;

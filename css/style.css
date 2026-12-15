@@ -2478,3 +2478,128 @@ kbd {
   color: #94a3b8;
   letter-spacing: 0.3px;
 }
+
+/* --- Career Fixed Sponsor Contracts Modal & Summary Strip --- */
+.career-sponsor-summary {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 10.5px;
+  color: #e2e8f0;
+}
+.sponsor-fixed-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  border: 1.5px solid var(--sp-col, #facc15);
+  background: rgba(15, 23, 42, 0.9);
+  color: var(--sp-col, #facc15);
+  font-weight: 900;
+  font-size: 10px;
+}
+.sponsor-unsigned-alert {
+  color: #facc15;
+  font-weight: 900;
+  font-size: 10.5px;
+}
+.sponsor-modal-box {
+  max-width: 590px;
+}
+.sponsor-modal-sub {
+  margin: 2px 0 8px;
+  font-size: 10.5px;
+  color: #cbd5e1;
+  line-height: 1.4;
+}
+.sponsor-contracts-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  text-align: left;
+  margin-bottom: 10px;
+}
+.contract-card {
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0.96), rgba(9, 13, 24, 0.96));
+  border: 1.5px solid #2a3c6b;
+  border-radius: 7px;
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  position: relative;
+}
+.contract-card.signed {
+  border-color: var(--sp-col, #32ff7e);
+  box-shadow: 0 0 14px rgba(50, 255, 126, 0.22);
+}
+.contract-card.locked-other {
+  opacity: 0.48;
+  filter: grayscale(0.45);
+}
+.contract-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+.contract-brand {
+  font-size: 12px;
+  font-weight: 900;
+  color: var(--sp-col, #fff);
+}
+.contract-stamp {
+  font-size: 8.5px;
+  font-weight: 900;
+  padding: 2px 5px;
+  border-radius: 3px;
+  border: 1px solid #32ff7e;
+  color: #32ff7e;
+  background: rgba(50, 255, 126, 0.12);
+}
+.contract-tagline {
+  font-size: 9.5px;
+  color: #94a3b8;
+  font-style: italic;
+}
+.contract-terms {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 9.5px;
+  color: #e2e8f0;
+  background: rgba(6, 10, 22, 0.65);
+  border: 1px solid rgba(58, 79, 138, 0.45);
+  border-radius: 4px;
+  padding: 5px 7px;
+}
+.contract-terms b {
+  color: #facc15;
+}
+.contract-clause {
+  font-size: 8.5px;
+  color: #94a3b8;
+}
+.contract-sign-btn {
+  margin-top: 2px;
+  width: 100%;
+  padding: 6px 8px;
+  font-size: 10px;
+  font-weight: 900;
+  border-radius: 4px;
+  border: 1.5px solid var(--sp-col, #facc15);
+  background: rgba(15, 23, 42, 0.9);
+  color: var(--sp-col, #facc15);
+  cursor: pointer;
+}
+.contract-sign-btn:hover:not(:disabled) {
+  background: var(--sp-col, #facc15);
+  color: #090d16;
+}
+.contract-sign-btn:disabled {
+  cursor: default;
+  opacity: 0.85;
+}
