@@ -24,6 +24,9 @@ const CANDIDATE_LANES = [-0.68, 0, 0.68];
 const MAX_GEARS = 6;
 const IDLE_RPM = 1200;
 const REDLINE_RPM = 9000;
+const DAMP_BUMP_PLAYER = Math.pow(0.05, 1 / 60);
+const DAMP_BUMP_AI = Math.pow(0.06, 1 / 60);
+const DAMP_JACK = Math.pow(0.01, 1 / 60);
 
 export class RaceEngine {
   constructor(audio) {
@@ -157,7 +160,7 @@ export class RaceEngine {
     this.remotePlayers = new Map();
     this.particles = [];
     this._dirtyCarSegments = [];
-    this._obstacles = [];
+    this._obsPool = Array.from({ length: 16 }, () => ({ offset: 0, dz: 0, speed: 0 }));
     this.dynamicOilCount = 0;
     this.skyOffset = 0;
     this.hillOffset = 0;
@@ -576,7 +579,7 @@ export class RaceEngine {
           this.triggerBanner('CARRO 100% PRONTO! VAI!!', '#32ff7e', 1.4);
         }
       } else {
-        p.pitJackLift *= Math.pow(0.01, dt);
+        p.pitJackLift *= DAMP_JACK;
         // Trigger instantaneous Pit-Stop upon reaching the demarcated Pit Box (isPitBox) inside the Pit Lane!
         if (pitSeg.isPitBox && p.x >= 1.28 && (p.fuel < 92 || p.tires < 92 || p.health < 92) && p.pitCooldown <= 0) {
           p.pitting = true;
@@ -1095,7 +1098,7 @@ export class RaceEngine {
     // Apply smooth lateral collision knockback velocity (decays with tire grip)
     if (Math.abs(p.bumpVelX) > 0.01) {
       p.x += p.bumpVelX * dt;
-      p.bumpVelX *= Math.pow(0.05, dt);
+      p.bumpVelX *= DAMP_BUMP_PLAYER;
     } else {
       p.bumpVelX = 0;
     }
@@ -1588,12 +1591,21 @@ export class RaceEngine {
         desiredOffset = clamp(ai.errorDir * 1.08, -1.16, 1.16);
       }
 
-      // --- 3. SMART RACECRAFT: MULTI-LANE OVERTAKE, INSIDE DIVEBOMB, SLIPSTREAM & SIDE-BY-SIDE ---
+      // --- 3. SMART RACECRAFT: MULTI-LANE OVERTAKE, INSIDE DIVEBOMB, SLIPSTREAM & SIDE-BY-SIDE (ZERO-GC POOL) ---
       let inSlipstream = false;
       let blockedAhead = false;
       let sideCarOffset = null;
-      const nearbyObstacles = this._obstacles;
-      nearbyObstacles.length = 0;
+      let hasCloseObs = false;
+      const obsPool = this._obsPool;
+      let obsCount = 0;
+      const pushObs = (offset, dz, speed) => {
+        if (obsCount >= obsPool.length) return;
+        const slot = obsPool[obsCount++];
+        slot.offset = offset;
+        slot.dz = dz;
+        slot.speed = speed;
+        if (dz < 680) hasCloseObs = true;
+      };
 
       // Scan other AI cars (wider proactive spacing to prevent traffic pile-ups)
       let closestAheadSpeed = Infinity;
@@ -1607,7 +1619,7 @@ export class RaceEngine {
           inSlipstream = true;
         }
         if (dz > 80 && dz < 1250) {
-          nearbyObstacles.push({ offset: other.offset, dz, speed: other.speed });
+          pushObs(other.offset, dz, other.speed);
           if (Math.abs(other.offset - desiredOffset) < 0.54 && other.speed < ai.speed + 600) {
             blockedAhead = true;
             if (dz < 480 && other.speed < closestAheadSpeed) closestAheadSpeed = other.speed;
@@ -1624,7 +1636,7 @@ export class RaceEngine {
           inSlipstream = true;
         }
         if (dzToPlayer > 90 && dzToPlayer < 1200) {
-          nearbyObstacles.push({ offset: p.x, dz: dzToPlayer, speed: p.speed });
+          pushObs(p.x, dzToPlayer, p.speed);
           if (Math.abs(p.x - desiredOffset) < 0.54 && p.speed < ai.speed + 550) {
             blockedAhead = true;
             if (dzToPlayer < 480 && p.speed < closestAheadSpeed) closestAheadSpeed = p.speed;
@@ -1641,7 +1653,7 @@ export class RaceEngine {
           sideCarOffset = p2.x;
         }
         if (dzToP2 > 90 && dzToP2 < 1200) {
-          nearbyObstacles.push({ offset: p2.x, dz: dzToP2, speed: p2.speed });
+          pushObs(p2.x, dzToP2, p2.speed);
           if (Math.abs(p2.x - desiredOffset) < 0.54 && p2.speed < ai.speed + 550) {
             blockedAhead = true;
             if (dzToP2 < 480 && p2.speed < closestAheadSpeed) closestAheadSpeed = p2.speed;
@@ -1655,7 +1667,7 @@ export class RaceEngine {
       }
 
       // Slipstream Slingshot: once draft is charged and closing in, pop out to the clearest lane!
-      const wantsSlingshot = inSlipstream && ai.slipstream > 0.52 && nearbyObstacles.some((o) => o.dz < 680);
+      const wantsSlingshot = inSlipstream && ai.slipstream > 0.52 && hasCloseObs;
 
       if ((blockedAhead || wantsSlingshot) && ai.errorTimer <= 0 && !seg.pitPhase && !isEnteringPit && !ai.leavingPit) {
         if (ai.overtakeTimer <= 0 || ai.overtakeLane === null) {
@@ -1665,8 +1677,8 @@ export class RaceEngine {
           for (let cIdx = 0; cIdx < CANDIDATE_LANES.length; cIdx++) {
             const lane = CANDIDATE_LANES[cIdx];
             let minClear = 2.0;
-            for (const obs of nearbyObstacles) {
-              const clear = Math.abs(lane - obs.offset);
+            for (let oIdx = 0; oIdx < obsCount; oIdx++) {
+              const clear = Math.abs(lane - obsPool[oIdx].offset);
               if (clear < minClear) minClear = clear;
             }
             const distFromIdeal = Math.abs(lane - desiredOffset);
@@ -1760,7 +1772,7 @@ export class RaceEngine {
       ai.offset += (ai.targetOffset - ai.offset) * Math.min(1, dt * lateralRate);
       if (Math.abs(ai.bumpVelX) > 0.01) {
         ai.offset = clamp(ai.offset + ai.bumpVelX * dt, -1.18, aiMaxOffset);
-        ai.bumpVelX *= Math.pow(0.06, dt);
+        ai.bumpVelX *= DAMP_BUMP_AI;
       } else {
         ai.bumpVelX = 0;
       }

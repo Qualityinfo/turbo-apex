@@ -13,6 +13,8 @@ import {
 } from './config.js';
 
 const OIL_SHEEN_COLS = ['#7e22ce', '#0891b2', '#10b981'];
+const MIRROR_DASH = [4, 4];
+const EMPTY_DASH = [];
 
 function clampCoord(v, min, max) {
   return v < min ? min : v > max ? max : v;
@@ -67,6 +69,7 @@ export class GameRenderer {
     this.now = 0;
     this.perfScale = 1.0; // Adaptive 0.65..1.0 draw-distance scaler for smooth 60fps on any browser
     this.isMobile = false;
+    this._behindPool = Array.from({ length: 8 }, () => ({ ai: null, dist: 0 }));
   }
 
   getVignetteCanvas() {
@@ -333,7 +336,7 @@ export class GameRenderer {
     let x = 0;
     let dx = -(baseSegment.curve * basePercent);
 
-    const baseDrawDist = this.isMobile ? 132 : DRAW_DISTANCE;
+    const baseDrawDist = this.isMobile ? 115 : Math.min(165, DRAW_DISTANCE);
     const drawDist = Math.round(baseDrawDist * this.perfScale);
     for (let n = 0; n < drawDist; n++) {
       const seg = segments[(baseSegment.index + n) % segments.length];
@@ -597,7 +600,7 @@ export class GameRenderer {
     const segments = track.segments;
     const trackLen = track.trackLength;
     const camDepth = CAMERA_DEPTH;
-    const splitDrawDist = Math.round(136 * this.perfScale);
+    const splitDrawDist = Math.round(110 * this.perfScale);
 
     ctx.save();
     ctx.beginPath();
@@ -908,9 +911,9 @@ export class GameRenderer {
     // Road surface
     drawPolygon(ctx, p1.x - p1.w, y1, p1.x + p1.w, y1, p2.x + p2.w, y2, p2.x - p2.w, y2, seg.color.road);
 
-    // Subtle dark rubber racing-groove & crisp shoulder edge lines on near/mid asphalt (lighter on mobile GPU)
-    if (distIdx < (this.isMobile ? 55 : 85) && !seg.isStartLine) {
-      if (!this.isMobile) {
+    // Subtle dark rubber racing-groove & crisp shoulder edge lines on near/mid asphalt (aggressively culled at distance!)
+    if (distIdx < (this.isMobile ? 42 : 58) && !seg.isStartLine && y1 - y2 >= 0.9) {
+      if (!this.isMobile && this.perfScale >= 0.92 && distIdx < 45) {
         const gw1 = p1.w * 0.72;
         const gw2 = p2.w * 0.72;
         drawPolygon(ctx, p1.x - gw1, y1, p1.x + gw1, y1, p2.x + gw2, y2, p2.x - gw2, y2, 'rgba(0, 0, 0, 0.06)');
@@ -993,8 +996,8 @@ export class GameRenderer {
       return;
     }
 
-    // Dashed lane markers (skip sub-pixel distant lines to save GPU fill calls)
-    if (seg.color.lane && distIdx < 125 && y1 - y2 >= 0.7) {
+    // Dashed lane markers (aggressively culled at distance to cut ~40% of path fills)
+    if (seg.color.lane && distIdx < (this.isMobile ? 75 : 95) && y1 - y2 >= 0.85) {
       const lanew1 = (p1.w * 2) / LANES;
       const lanew2 = (p2.w * 2) / LANES;
       let lanex1 = p1.x - p1.w + lanew1;
@@ -1846,21 +1849,36 @@ export class GameRenderer {
     const my = 8;
     const midY = my + 18;
 
-    // Detect rivals behind the player (sorted farthest -> nearest)
-    const behind = [];
+    // Detect rivals behind the player using zero-allocation pool (sorted farthest -> nearest)
+    const behindPool = this._behindPool;
+    let behindCount = 0;
     let dangerClose = false;
-    for (const ai of engine.aiCars) {
+    for (let i = 0; i < engine.aiCars.length; i++) {
+      const ai = engine.aiCars[i];
+      if (ai.eliminated || ai.pitting) continue;
       let diffZ = ai.z - playerCarZ;
       if (diffZ < -trackLen / 2) diffZ += trackLen;
       if (diffZ > trackLen / 2) diffZ -= trackLen;
-      // diffZ < 0 means AI is behind the player!
-      if (diffZ < -140 && diffZ > -2600) {
+      if (diffZ < -140 && diffZ > -2600 && behindCount < behindPool.length) {
         const dist = -diffZ;
         if (dist < 620) dangerClose = true;
-        behind.push({ ai, dist });
+        behindPool[behindCount].ai = ai;
+        behindPool[behindCount].dist = dist;
+        behindCount++;
       }
     }
-    behind.sort((a, b) => b.dist - a.dist);
+    for (let i = 1; i < behindCount; i++) {
+      const keyAi = behindPool[i].ai;
+      const keyDist = behindPool[i].dist;
+      let j = i - 1;
+      while (j >= 0 && behindPool[j].dist < keyDist) {
+        behindPool[j + 1].ai = behindPool[j].ai;
+        behindPool[j + 1].dist = behindPool[j].dist;
+        j--;
+      }
+      behindPool[j + 1].ai = keyAi;
+      behindPool[j + 1].dist = keyDist;
+    }
 
     ctx.save();
     ctx.beginPath();
@@ -1889,16 +1907,17 @@ export class GameRenderer {
     const dashPhase = Math.floor(p.z / 240) % 2;
     ctx.strokeStyle = cfg.laneColor;
     ctx.lineWidth = 1.5;
-    ctx.setLineDash([4, 4]);
+    ctx.setLineDash(MIRROR_DASH);
     ctx.lineDashOffset = dashPhase * 4;
     ctx.beginPath();
     ctx.moveTo(topCx, midY + 2);
     ctx.lineTo(botCx, my + mh);
     ctx.stroke();
-    ctx.setLineDash([]);
+    ctx.setLineDash(EMPTY_DASH);
 
     // Approaching rival cars in perspective
-    for (const { ai, dist } of behind) {
+    for (let bi = 0; bi < behindCount; bi++) {
+      const { ai, dist } = behindPool[bi];
       const t = Math.max(0, Math.min(1, 1 - (dist - 140) / 2460));
       const persp = t * t; // quadratic perspective growth as car gets close!
       const cy = midY + 2 + persp * (mh - 20);
@@ -1928,7 +1947,7 @@ export class GameRenderer {
     ctx.restore();
 
     // Retro chrome/arcade mirror frame + proximity alert pulse
-    const alertPulse = dangerClose && Math.floor(performance.now() / 160) % 2 === 0;
+    const alertPulse = dangerClose && Math.floor(this.now / 160) % 2 === 0;
     ctx.strokeStyle = alertPulse ? '#ff3b6b' : '#94a3b8';
     ctx.lineWidth = alertPulse ? 2.5 : 2;
     ctx.strokeRect(mx, my, mw, mh);
