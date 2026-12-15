@@ -302,11 +302,19 @@
               <h2 style="font-size:15px;">👑 <span id="career-pilot-name">PILOTO</span> — <span id="career-rank-label" style="color:#ffcc00">NOVATO</span></h2>
             </div>
           </div>
-          <div style="display:flex;gap:8px;align-items:center;">
+          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end;">
+            <button id="btn-career-legend" class="diff-btn pcr-sm legend-toggle-btn hidden" title="Alternar Temporada 2 (Modo Lenda 2× CR)">🔥 LENDA: OFF</button>
+            <button id="btn-open-perks" class="diff-btn pcr-sm" style="border-color:#32ff7e;color:#32ff7e;">📈 PERKS <span id="career-lv-chip">NV.1</span></button>
             <button id="btn-edit-pilot" class="diff-btn pcr-sm" style="border-color:#00e5ff;color:#00e5ff;">✏️ PILOTO</button>
             <div class="credits-pill" style="border-color:#ffcc00;color:#ffcc00;">⭐ <span id="career-stars-total">0</span>/18</div>
             <div class="credits-pill">💰 <span id="career-credits">500</span> CR</div>
           </div>
+        </div>
+
+        <!-- 16-Bit Apex League News Ticker & Reputation Rank -->
+        <div class="career-news-ticker">
+          <span id="career-news-text">📰 LIGA APEX: Novo desafiante entra no grid!</span>
+          <span id="career-rep-rank" class="career-rep-pill">RANKING: #7/7</span>
         </div>
 
         <div id="career-grid" class="card-grid cols-3 career-grid"></div>
@@ -483,6 +491,22 @@
           <div class="modal-actions row">
             <button id="btn-pilot-save" class="retro-btn primary">✅ SALVAR PILOTO</button>
             <button id="btn-pilot-cancel" class="retro-btn ghost">CANCELAR</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- CAREER PILOT PERKS & XP MODAL -->
+      <div id="screen-perks" class="overlay-screen modal-dim">
+        <div class="modal-box wide">
+          <div class="step-tag">EVOLUÇÃO DO PILOTO • XP & HABILIDADES</div>
+          <h2>📈 NÍVEL <span id="perks-level">1</span> — <span id="perks-points" style="color:#32ff7e">0</span> PTS</h2>
+          <div class="perks-xp-wrap">
+            <div class="perks-xp-bar"><div id="perks-xp-fill" class="perks-xp-fill" style="width:0%"></div></div>
+            <span id="perks-xp-label" style="font-size:10px;color:#cbd5e1;">0 / 250 XP</span>
+          </div>
+          <div id="perks-grid" class="perks-grid"></div>
+          <div class="modal-actions">
+            <button id="btn-perks-close" class="retro-btn primary">FECHAR</button>
           </div>
         </div>
       </div>

@@ -1564,7 +1564,7 @@ export class GameRenderer {
 
       ctx.font = 'bold 11px monospace';
       ctx.fillStyle = '#9aa7c7';
-      const totalShown = engine.raceType === 'elimination' || engine.raceType === 'lan' ? engine.activeRacers : TOTAL_AI_CARS + 1;
+      const totalShown = engine.raceType === 'elimination' || engine.raceType === 'lan' || engine.raceType === 'duel' ? engine.activeRacers : TOTAL_AI_CARS + 1;
       ctx.fillText(`/${totalShown}`, 54, 31);
 
       ctx.fillStyle = engine.raceType === 'elimination' ? '#ff4d6d' : '#00e5ff';

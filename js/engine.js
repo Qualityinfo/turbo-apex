@@ -178,16 +178,18 @@ export class RaceEngine {
     this.finishOrder = [];
   }
 
-  startRace(trackConfig, carDef, difficulty = DIFFICULTIES[1], gearboxMode = 'auto', lapsOverride = null, raceType = 'standard', carDef2 = null) {
+  startRace(trackConfig, carDef, difficulty = DIFFICULTIES[1], gearboxMode = 'auto', lapsOverride = null, raceType = 'standard', carDef2 = null, extraOpts = null) {
     this.resetState();
     this.raceType = raceType;
+    const isDuel = raceType === 'duel';
+    const isLegend = !!(extraOpts && extraOpts.legendMode);
     const finalLaps = raceType === 'elimination' ? TOTAL_AI_CARS : (lapsOverride || trackConfig.laps);
     const effectiveTrack = { ...trackConfig, laps: finalLaps };
     this.track = buildTrack(effectiveTrack);
     this.carDef = carDef;
     this.difficulty = difficulty;
     this.gearboxMode = gearboxMode;
-    this.activeRacers = raceType === 'split' ? 6 : TOTAL_AI_CARS + 1;
+    this.activeRacers = raceType === 'split' ? 6 : isDuel ? 2 : TOTAL_AI_CARS + 1;
     this.lastEliminatedLap = 0;
     this.playerEliminated = false;
     this.maxPlayerKmh = clamp(Math.round(carDef.maxKmh || DEFAULT_SPEED_LIMIT_KMH), MIN_SPEED_LIMIT_KMH, MAX_SPEED_LIMIT_KMH);
@@ -240,15 +242,16 @@ export class RaceEngine {
     // Gentle class scaling when player installs Garage upgrades (still keeps player upgrades clearly advantageous)
     const accelRatio = clamp((carDef.physics.accel || 4600) / 4800, 0.94, 1.18);
     const upgradeScale = 1 + (accelRatio - 1) * 0.32;
-    const aiCount = raceType === 'drift' ? 0 : raceType === 'split' || raceType === 'lan' ? 4 : TOTAL_AI_CARS;
+    const aiCount = raceType === 'drift' ? 0 : isDuel ? 1 : raceType === 'split' || raceType === 'lan' ? 4 : TOTAL_AI_CARS;
+    const legendBoost = isLegend ? 1.035 : 1.0;
     for (let i = 0; i < aiCount; i++) {
-      const driver = AI_DRIVERS[i];
-      const gridRank = TOTAL_AI_CARS - i;
+      const driver = isDuel ? AI_DRIVERS[AI_DRIVERS.length - 1] : AI_DRIVERS[i];
+      const gridRank = isDuel ? 1 : TOTAL_AI_CARS - i;
       const startZ = (gridRank * 2.6 + 2.6) * SEGMENT_LENGTH;
-      const baseAiSpeed = (10350 + driver.skill * 2150) * difficulty.aiSpeedMult * limitScale * upgradeScale;
+      const baseAiSpeed = (10350 + driver.skill * 2150) * difficulty.aiSpeedMult * limitScale * upgradeScale * legendBoost;
       this.aiCars.push({
         id: i,
-        name: driver.name,
+        name: isDuel && extraOpts?.bossName ? extraOpts.bossName : driver.name,
         skill: driver.skill,
         aggression: driver.aggression,
         cornering: driver.cornering,
@@ -524,7 +527,8 @@ export class RaceEngine {
         p.steer = 0;
         p.steerInput = 0;
 
-        p.pitProgress = Math.min(1, p.pitProgress + dt / 1.65);
+        const pitDur = 1.65 * (phys.pitTimeMult || 1.0);
+        p.pitProgress = Math.min(1, p.pitProgress + dt / pitDur);
         // Hydraulic jack lifts car up smoothly during 0.16..0.82, then drops cleanly before GO!
         const targetLift = p.pitProgress > 0.16 && p.pitProgress < 0.84 ? 1 : 0;
         p.pitJackLift += (targetLift - p.pitJackLift) * Math.min(1, dt * 14);
@@ -551,9 +555,10 @@ export class RaceEngine {
           });
         }
 
-        p.fuel = Math.min(100, p.fuel + (100 / 1.6) * dt);
-        p.tires = Math.min(100, p.tires + (100 / 1.6) * dt);
-        p.health = Math.min(100, p.health + (100 / 1.6) * dt);
+        const fillRate = 100 / (1.6 * (phys.pitTimeMult || 1.0));
+        p.fuel = Math.min(100, p.fuel + fillRate * dt);
+        p.tires = Math.min(100, p.tires + fillRate * dt);
+        p.health = Math.min(100, p.health + fillRate * dt);
         p.refuelTickTimer -= dt;
         if (p.refuelTickTimer <= 0) {
           p.refuelTickTimer = 0.16;
@@ -743,18 +748,19 @@ export class RaceEngine {
     if (isRacing && !p.pitting && !this.track.config.exclusiveDrift) {
       // Check if player's tires are currently over an oil slick
       if (oilSeg.oilSlick && Math.abs(p.x - oilSeg.oilSlick.offset) < oilSeg.oilSlick.width * 0.96) {
+        const oilResist = phys.oilResist || 1.0;
         if (p.oilSlipTimer <= 0.14) {
           const curveBias = Math.abs(oilSeg.curve) > 1.2 ? -Math.sign(oilSeg.curve) : 0;
           const steerBias = Math.abs(p.steer) > 0.2 ? Math.sign(p.steer) : 0;
           p.oilSlipDir = steerBias || curveBias || Math.sign(p.x - oilSeg.oilSlick.offset) || (Math.random() < 0.5 ? -1 : 1);
-          p.latVel += p.oilSlipDir * (0.68 + speedRatio * 0.55);
+          p.latVel += p.oilSlipDir * (0.68 + speedRatio * 0.55) * oilResist;
           if (p.bannerTimer <= 0.15) {
             this.triggerBanner('🛢️ ÓLEO NA PISTA!', '#c084fc', 0.8);
           }
           this.shakeTimer = Math.max(this.shakeTimer, 0.14);
-          this.shakeIntensity = Math.max(this.shakeIntensity, 2.2);
+          this.shakeIntensity = Math.max(this.shakeIntensity, 2.2 * oilResist);
         }
-        p.oilSlipTimer = 0.68;
+        p.oilSlipTimer = 0.68 * oilResist;
       }
 
       // Lookahead scan (+5..+20 segments) for oil slicks in player's current lane
@@ -2085,10 +2091,12 @@ export class RaceEngine {
         p.nitroTimer = 0;
         p.steer = 0;
         p.steerInput = 0;
-        p.pitProgress = Math.min(1, p.pitProgress + dt / 1.65);
-        p.fuel = Math.min(100, p.fuel + (100 / 1.6) * dt);
-        p.tires = Math.min(100, p.tires + (100 / 1.6) * dt);
-        p.health = Math.min(100, p.health + (100 / 1.6) * dt);
+        const pitDur = 1.65 * (phys.pitTimeMult || 1.0);
+        p.pitProgress = Math.min(1, p.pitProgress + dt / pitDur);
+        const fillRate = 100 / (1.6 * (phys.pitTimeMult || 1.0));
+        p.fuel = Math.min(100, p.fuel + fillRate * dt);
+        p.tires = Math.min(100, p.tires + fillRate * dt);
+        p.health = Math.min(100, p.health + fillRate * dt);
         if (p.pitProgress >= 1 && p.fuel >= 100 && p.tires >= 100 && p.health >= 100) {
           p.fuel = 100;
           p.tires = 100;

@@ -2061,6 +2061,102 @@ kbd {
   color: #cbd5e1;
 }
 
+.career-news-ticker {
+  width: 100%;
+  max-width: 780px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 10px;
+  border-radius: 4px;
+  background: rgba(10, 18, 40, 0.9);
+  border-left: 3px solid #00e5ff;
+  font-size: 10.5px;
+  color: #e2e8f0;
+  font-weight: 700;
+}
+
+.career-rep-pill {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: 3px;
+  background: rgba(255, 204, 0, 0.16);
+  border: 1px solid #ffcc00;
+  color: #ffcc00;
+  font-size: 9.5px;
+  font-weight: 900;
+}
+
+.legend-toggle-btn {
+  border-color: #f97316 !important;
+  color: #fdba74 !important;
+}
+
+.legend-toggle-btn.active {
+  background: linear-gradient(180deg, #f97316 0%, #b91c1c 100%) !important;
+  border-color: #fef08a !important;
+  color: #ffffff !important;
+}
+
+.perks-xp-wrap {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.perks-xp-bar {
+  width: 100%;
+  height: 10px;
+  background: #131c36;
+  border: 1px solid #334a85;
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.perks-xp-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #00e5ff, #32ff7e);
+  transition: width 0.25s ease;
+}
+
+.perks-grid {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.perk-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: rgba(10, 18, 38, 0.92);
+  border: 1.5px solid #334a85;
+  text-align: left;
+}
+
+.perk-card.owned {
+  border-color: #32ff7e;
+  background: rgba(14, 42, 30, 0.85);
+}
+
+.perk-info b {
+  display: block;
+  font-size: 11px;
+  color: #ffcc00;
+}
+
+.perk-info span {
+  font-size: 9.5px;
+  color: #cbd5e1;
+}
+
 .pcr-legend {
   padding: 4px 12px !important;
   font-size: 10px !important;

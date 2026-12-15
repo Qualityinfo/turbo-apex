@@ -609,19 +609,22 @@ export const DRIFT_TRACK = {
   tunnelStyle: 'neon',
 };
 
-// ===== CAREER MODE (LIGA APEX — 6 PROGRESSIVE CHAPTERS WITH BOSS RIVALS) =====
+// ===== CAREER MODE 2.0 (LIGA APEX — VARIED EVENTS, 1v1 BOSS DUELS, PERKS, NEWS & LEGEND NG+) =====
 export const CAREER_EVENTS = [
   {
     id: 'ch1',
     chapter: 1,
+    eventType: 'race', // Standard 7-car race
+    eventBadge: '🏁 CORRIDA',
     title: 'ESTREIA NA COSTA',
     tier: 'NOVATO',
     trackIdx: 0, // Sunset Coast
     laps: 2,
-    difficultyIdx: 0, // Fácil
+    difficultyIdx: 0,
     targetPos: 3,
     targetLabel: 'TOP 3',
     firstWinBonus: 800,
+    xpReward: 150,
     rivalName: 'KAI "DRIFTER"',
     rivalAvatar: { style: 'bandana', suitColor: '#ef4444', visorColor: '#facc15' },
     rivalQuote: 'Mostre que você sabe segurar o volante na chuva tropical.',
@@ -632,50 +635,59 @@ export const CAREER_EVENTS = [
   {
     id: 'ch2',
     chapter: 2,
+    eventType: 'elim', // Knockout Elimination!
+    eventBadge: '🔥 ELIMINAÇÃO',
     title: 'FÚRIA NO CÂNION',
     tier: 'AMADOR',
     trackIdx: 1, // Red Canyon
-    laps: 3,
-    difficultyIdx: 0, // Fácil
+    laps: 6,
+    difficultyIdx: 0,
     targetPos: 3,
     targetLabel: 'TOP 3',
     firstWinBonus: 1200,
+    xpReward: 200,
     rivalName: 'DANTE "SCORPION"',
     rivalAvatar: { style: 'shades', suitColor: '#ea580c', visorColor: '#facc15' },
-    rivalQuote: 'Os barrancos do deserto não perdoam quem freia tarde!',
-    playerReply: 'Então é bom você sair da minha frente na próxima curva!',
-    rivalWinLine: 'Que ultrapassagem insana no cânion! Você ganhou meu respeito.',
-    rivalLoseLine: 'Comeu poeira do deserto! Melhore o carro na Garagem antes de tentar de novo.',
+    rivalQuote: 'Aqui é Eliminação! O último de cada volta sai da pista no deserto.',
+    playerReply: 'Então é melhor acelerar — não vou ficar para trás!',
+    rivalWinLine: 'Sobreviveu ao inferno do cânion! Você ganhou meu respeito.',
+    rivalLoseLine: 'Eliminado no deserto! Melhore o carro na Garagem e tente de novo.',
   },
   {
     id: 'ch3',
     chapter: 3,
+    eventType: 'duel', // 1v1 Boss Showdown!
+    eventBadge: '⚔️ DUELO 1v1',
     title: 'REIS DO NEON',
     tier: 'PROFISSIONAL',
     trackIdx: 2, // Neon Metro
-    laps: 3,
-    difficultyIdx: 1, // Médio
-    targetPos: 2,
-    targetLabel: 'TOP 2',
-    firstWinBonus: 1800,
+    laps: 2,
+    difficultyIdx: 1,
+    targetPos: 1,
+    targetLabel: 'VENCER 1v1',
+    firstWinBonus: 2000,
+    xpReward: 260,
     rivalName: 'YUKI "NEON"',
     rivalAvatar: { style: 'cyber', suitColor: '#9333ea', visorColor: '#f472b6' },
-    rivalQuote: 'A cidade é minha de madrugada. Tente acompanhar meu vácuo!',
-    playerReply: 'Vou usar seu próprio vácuo para passar voando no túnel!',
-    rivalWinLine: 'Incrível... ninguém nunca me acompanhou sob as luzes de Neon Metro!',
+    rivalQuote: 'Sem trânsito, só eu e você em Neon Metro. Encara um mano a mano?',
+    playerReply: '1 contra 1 sob as luzes neon? Aceito na hora!',
+    rivalWinLine: 'Incrível... ninguém nunca me venceu em um duelo 1v1 em Neon Metro!',
     rivalLoseLine: 'Rápido demais para você? As ruas noturnas exigem reflexos de aço.',
   },
   {
     id: 'ch4',
     chapter: 4,
+    eventType: 'race',
+    eventBadge: '🏁 CORRIDA',
     title: 'DESAFIO ALPINO',
     tier: 'ESPECIALISTA',
     trackIdx: 3, // Alpine Peak
     laps: 3,
-    difficultyIdx: 1, // Médio
+    difficultyIdx: 1,
     targetPos: 2,
     targetLabel: 'TOP 2',
     firstWinBonus: 2400,
+    xpReward: 280,
     rivalName: 'VIKTOR "FROST"',
     rivalAvatar: { style: 'helmet', suitColor: '#0284c7', visorColor: '#00e5ff' },
     rivalQuote: 'Neve, neblina e curvas cegas... boa sorte para ver meu para-choque.',
@@ -686,40 +698,85 @@ export const CAREER_EVENTS = [
   {
     id: 'ch5',
     chapter: 5,
-    title: 'DUELO SAKURA',
+    eventType: 'drift', // Exclusive Touge Drift Challenge!
+    eventBadge: '💨 PROVA DRIFT',
+    title: 'TOUGE DO MESTRE',
     tier: 'MESTRE',
-    trackIdx: 4, // Sakura Highway
-    laps: 4,
-    difficultyIdx: 2, // Difícil
+    trackIdx: 4,
+    useDriftTrack: true,
+    laps: 2,
+    difficultyIdx: 2,
     targetPos: 1,
-    targetLabel: '1º LUGAR',
+    targetScore: 10000,
+    targetLabel: '10.000 PTS',
     firstWinBonus: 3200,
+    xpReward: 320,
     rivalName: 'KENJI "SAKURA"',
     rivalAvatar: { style: 'bandana', suitColor: '#f8fafc', visorColor: '#f472b6' },
-    rivalQuote: 'Aqui só vale a vitória. Um erro e você perde o campeonato.',
-    playerReply: 'Não vim até aqui para chegar em segundo. Prepara a largada!',
-    rivalWinLine: 'Uma pilotagem digna de um Mestre! Agora enfrente o Rei no Vulcão.',
-    rivalLoseLine: 'Quase lá... mas em Sakura Highway, segundo lugar não basta.',
+    rivalQuote: 'Velocidade não basta na Serra Touge. Faça 10.000 pontos de Drift!',
+    playerReply: 'Vou encaixar cada curva de lado até o combo bater ×5!',
+    rivalWinLine: 'Arte pura no asfalto! Agora você está pronto para o Duelo Final no Vulcão.',
+    rivalLoseLine: 'Faltou estilo nas curvas da Touge! Mantenha o combo vivo sem sair da pista.',
   },
   {
     id: 'ch6',
     chapter: 6,
+    eventType: 'duel', // Grand Finale 1v1 Boss Showdown!
+    eventBadge: '⚔️ FINAL 1v1',
     title: 'FINAL VULCÂNICA',
     tier: 'LENDA APEX',
     trackIdx: 5, // Volcano Ridge
-    laps: 4,
-    difficultyIdx: 2, // Difícil
+    laps: 3,
+    difficultyIdx: 2,
     targetPos: 1,
-    targetLabel: '1º LUGAR',
+    targetLabel: 'VENCER REX',
     firstWinBonus: 5000,
+    xpReward: 450,
     unlockCarId: 'solaris',
     rivalName: 'REX "APEX KING"',
     rivalAvatar: { style: 'helmet', suitColor: '#eab308', visorColor: '#334155' },
-    rivalQuote: 'Vença no Vulcão e o trono da Liga Apex — e o SOLARIS HYPER — são seus!',
+    rivalQuote: 'Duelo 1v1 no Vulcão! Vença e o SOLARIS HYPER + MODO LENDA são seus!',
     playerReply: 'Pode ir entregando a chave do SOLARIS. A coroa já tem novo dono!',
-    rivalWinLine: 'IMPOSSÍVEL!! Você me venceu no meu próprio terreno... o trono e o SOLARIS HYPER são seus, Lenda!',
+    rivalWinLine: 'IMPOSSÍVEL!! Você me venceu no mano a mano... o trono, o SOLARIS e o MODO LENDA são seus!',
     rivalLoseLine: 'Eu avisei! O Vulcão separa os bons das verdadeiras Lendas. Volte mais forte!',
   },
+];
+
+export const CAREER_PERKS = [
+  {
+    id: 'pit_crew',
+    icon: '🔧',
+    name: 'EQUIPE F1',
+    desc: 'Pit-Stop 25% mais rápido na Carreira',
+  },
+  {
+    id: 'extra_nitro',
+    icon: '🚀',
+    name: 'TANQUE EXTRA',
+    desc: '+1 carga de Nitro em toda prova da Carreira',
+  },
+  {
+    id: 'oil_master',
+    icon: '🛢️',
+    name: 'CONTROLE NO ÓLEO',
+    desc: '-50% escorregão ao pisar em manchas de óleo',
+  },
+  {
+    id: 'sponsor_pro',
+    icon: '💰',
+    name: 'NEGOCIADOR',
+    desc: '+20% em todos os prêmios de CR na Carreira',
+  },
+];
+
+export const CAREER_NEWS = [
+  '📰 LIGA APEX: Novo desafiante {PILOT} entra no grid em busca do trono de Rex!',
+  '📰 URGENTE: {PILOT} brilha na Costa do Sol e chama atenção dos patrocinadores!',
+  '📰 DESTAQUE: {PILOT} sobrevive à Eliminação no Cânion — Yuki prepara duelo 1v1!',
+  '📰 BOMBA EM NEON METRO: {PILOT} derrota Yuki no mano a mano e sobe no ranking!',
+  '📰 ALERTA NOS ALPES: {PILOT} domina a neblina e já é favorito ao título!',
+  '📰 SERRA TOUGE: {PILOT} dá show de Drift! Rex aguarda o duelo final no Vulcão!',
+  '📰 🏆 {PILOT} É A NOVA LENDA DA LIGA APEX! Temporada 2 (Modo Lenda 2× CR) liberada!',
 ];
 
 export const CAREER_RANKS = [
