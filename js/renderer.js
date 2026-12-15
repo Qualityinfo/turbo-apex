@@ -13,6 +13,7 @@ import {
 } from './config.js';
 
 const OIL_SHEEN_COLS = ['#7e22ce', '#0891b2', '#10b981'];
+const CONFETTI_COLS = ['#ffcc00', '#00e5ff', '#32ff7e', '#ff3b6b', '#e879f9'];
 const MIRROR_DASH = [4, 4];
 const EMPTY_DASH = [];
 
@@ -1041,9 +1042,9 @@ export class GameRenderer {
       // Dark slick core
       drawPolygon(ctx, cx1 - hw1, y1, cx1 + hw1, y1, cx2 + hw2, y2, cx2 - hw2, y2, '#0b0a14');
 
-      // Iridescent oil rainbow sheen strip (high visibility against dark & night asphalt)
+      // Animated liquid iridescent oil rainbow sheen strip (shimmers smoothly over time!)
       if (y1 - y2 >= 1.0) {
-        const sheenCol = OIL_SHEEN_COLS[seg.index % 3];
+        const sheenCol = OIL_SHEEN_COLS[(seg.index + Math.floor(this.now / 240)) % 3];
         const sw1 = hw1 * 0.52;
         const sw2 = hw2 * 0.52;
         drawPolygon(ctx, cx1 - sw1, y1, cx1 + sw1 * 0.7, y1, cx2 + sw2 * 0.7, y2, cx2 - sw2, y2, sheenCol);
@@ -1248,14 +1249,15 @@ export class GameRenderer {
       ctx.fillRect(cx - 14, CANVAS_HEIGHT - 13, 28, 4);
     }
 
-    // Smooth subtle body roll & cornering yaw tilt
+    // Smooth subtle body roll, cornering yaw tilt & tactile gear-shift chassis kick!
+    const shiftJoltY = p.shiftCutTimer > 0 ? Math.sin(p.shiftCutTimer * 55) * 2.4 : 0;
     ctx.save();
-    ctx.translate(cx, cy);
+    ctx.translate(cx, cy + shiftJoltY);
     const tiltAngle = roll * 0.045 + (p.driftAngle || 0) * 0.055;
     if (Math.abs(tiltAngle) > 0.004) {
       ctx.rotate(tiltAngle);
     }
-    const squatScaleY = 1 - pitch * 0.025;
+    const squatScaleY = 1 - pitch * 0.025 + (p.shiftCutTimer > 0 ? 0.018 : 0);
     const squatScaleX = 1 + pitch * 0.018;
     ctx.scale(squatScaleX, squatScaleY);
     ctx.drawImage(sprite, -w / 2, -h / 2, w, h);
@@ -1275,12 +1277,16 @@ export class GameRenderer {
       }
     }
 
-    // Animated dual exhaust backfire pop on gear shifts!
+    // Animated dual exhaust backfire pop + glowing catalytic pop ring on gear shifts!
     if (p.backfireTimer > 0 && p.nitroTimer <= 0) {
       const bfFrac = p.backfireTimer / 0.24;
-      const flameH = Math.round(8 + bfFrac * 14 + Math.sin(this.now * 0.08) * 3);
+      const flameH = Math.round(9 + bfFrac * 15 + Math.sin(this.now * 0.08) * 3);
       for (const baseEx of [-27, 27]) {
         const ex = baseEx - steerShift;
+        ctx.fillStyle = 'rgba(255, 107, 0, 0.35)';
+        ctx.beginPath();
+        ctx.arc(ex, 22, 6 + bfFrac * 6, 0, Math.PI * 2);
+        ctx.fill();
         ctx.fillStyle = '#ff6b00';
         ctx.beginPath();
         ctx.moveTo(ex - 6, 20);
@@ -1298,19 +1304,30 @@ export class GameRenderer {
       }
     }
 
-    // Animated flickering Nitro afterburner cones!
+    // Animated 3-layer Nitro plasma jet + pulsing Mach shockwave rings!
     if (p.nitroTimer > 0) {
-      const flicker = Math.sin(this.now * 0.07) * 5;
-      const coneH = Math.round(20 + flicker);
+      const flicker = Math.sin(this.now * 0.08) * 5;
+      const coneH = Math.round(24 + flicker);
+      const ringPhase = (this.now * 0.012) % 1;
       for (const baseEx of [-27, 27]) {
         const ex = baseEx - steerShift;
-        ctx.fillStyle = 'rgba(0, 229, 255, 0.85)';
+        // Outer electric-blue plasma aura
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.35)';
+        ctx.beginPath();
+        ctx.moveTo(ex - 11, 19);
+        ctx.lineTo(ex + 11, 19);
+        ctx.lineTo(ex, 20 + coneH + 6);
+        ctx.closePath();
+        ctx.fill();
+        // Mid cyan cone
+        ctx.fillStyle = 'rgba(0, 229, 255, 0.90)';
         ctx.beginPath();
         ctx.moveTo(ex - 8, 20);
         ctx.lineTo(ex + 8, 20);
         ctx.lineTo(ex, 20 + coneH);
         ctx.closePath();
         ctx.fill();
+        // Bright white core
         ctx.fillStyle = '#ffffff';
         ctx.beginPath();
         ctx.moveTo(ex - 4, 20);
@@ -1318,6 +1335,11 @@ export class GameRenderer {
         ctx.lineTo(ex, 20 + Math.round(coneH * 0.65));
         ctx.closePath();
         ctx.fill();
+        // Pulsing Mach shock-diamond ring shooting backward
+        const ry = Math.round(22 + ringPhase * 18);
+        const rw = Math.round(7 * (1 - ringPhase * 0.45));
+        ctx.fillStyle = 'rgba(224, 242, 254, 0.85)';
+        ctx.fillRect(Math.round(ex - rw), ry, rw * 2, 2);
       }
     }
 
@@ -1353,6 +1375,30 @@ export class GameRenderer {
       // Left wheel-gun mechanic & Right fuel-hose mechanic
       ctx.drawImage(this.sprites.pitCrewWheel, leftX, crewY, 44, 66);
       ctx.drawImage(this.sprites.pitCrewFuel, rightX, crewY, 44, 66);
+
+      // Animated curved black fuel hose connecting right mechanic to the car during service!
+      if (prog > 0.16 && prog < 0.84) {
+        const hoseSway = Math.sin(this.now * 0.03) * 3;
+        ctx.strokeStyle = '#111827';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(rightX + 8, crewY + 34);
+        ctx.quadraticCurveTo(cx + 58, crewY + 48 + hoseSway, cx + 44, cy + 8);
+        ctx.stroke();
+        ctx.strokeStyle = '#32ff7e';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        // Rising green repair & refuel sparkles floating up from the car
+        const spPhase = (this.now * 0.004) % 1;
+        ctx.fillStyle = '#32ff7e';
+        for (let k = 0; k < 4; k++) {
+          const ph = (spPhase + k * 0.25) % 1;
+          const sx = Math.round(cx - 34 + k * 22 + Math.sin(ph * 6 + k) * 4);
+          const sy = Math.round(cy - 10 - ph * 34);
+          ctx.fillRect(sx, sy, 3, 3);
+        }
+      }
 
       // Animated Lollipop Sign ("STOP" -> "GO!!") above the right side of the car
       const isGo = prog >= 0.84;
@@ -1741,6 +1787,17 @@ export class GameRenderer {
       ctx.fillStyle = p.bannerColor;
       ctx.fillText(p.bannerText, 0, 0);
       ctx.restore();
+    }
+
+    // Celebratory 16-bit Pixel Confetti when crossing the finish line!
+    if (engine.phase === 'finished') {
+      const t = this.now * 0.001;
+      for (let i = 0; i < 24; i++) {
+        const cx = ((i * 53 + Math.sin(t * 2.5 + i) * 28) % CANVAS_WIDTH + CANVAS_WIDTH) % CANVAS_WIDTH;
+        const cy = (i * 29 + t * (85 + (i % 4) * 22)) % CANVAS_HEIGHT;
+        ctx.fillStyle = CONFETTI_COLS[i % 5];
+        ctx.fillRect(Math.round(cx), Math.round(cy), i % 2 === 0 ? 4 : 3, 3);
+      }
     }
 
     // --- BOTTOM-LEFT: 2D Track Minimap ---
