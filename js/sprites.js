@@ -771,3 +771,90 @@ export function buildSpriteBank(cars, aiDrivers) {
     pitCrewFuel: createPitMechanic('fuel'),
   };
 }
+
+/**
+ * Generates a crisp 40x40 16-bit pixel-art Career Driver Portrait.
+ * @param {{ style: string, suitColor: string, visorColor: string }} pilot
+ */
+export function createDriverPortrait(pilot = {}) {
+  const style = pilot.style || 'helmet';
+  const suit = pilot.suitColor || '#ef4444';
+  const visor = pilot.visorColor || '#00e5ff';
+  const { c, ctx } = makeCanvas(40, 40);
+
+  // Retro arcade dark gradient-like backdrop + diagonal accent stripe
+  rect(ctx, 0, 0, 40, 40, '#0b132b');
+  rect(ctx, 0, 26, 40, 14, '#132044');
+  rect(ctx, 0, 0, 40, 2, visor);
+  rect(ctx, 0, 38, 40, 2, suit);
+
+  // Racing suit shoulders & collar
+  rect(ctx, 6, 30, 28, 10, suit);
+  rect(ctx, 10, 30, 20, 10, '#0f172a');
+  rect(ctx, 15, 30, 10, 10, suit);
+  rect(ctx, 18, 32, 4, 8, '#ffffff');
+  // Shoulder stripes
+  rect(ctx, 7, 31, 4, 2, '#ffffff');
+  rect(ctx, 29, 31, 4, 2, '#ffffff');
+
+  // Neck
+  rect(ctx, 16, 26, 8, 5, style === 'helmet' || style === 'cyber' ? '#1e293b' : '#f1c27d');
+
+  if (style === 'helmet' || style === 'cyber') {
+    // Full-face 16-bit Racing Helmet
+    rect(ctx, 10, 8, 20, 19, suit);
+    rect(ctx, 12, 6, 16, 4, suit);
+    rect(ctx, 13, 7, 14, 2, '#ffffff'); // top stripe highlight
+    rect(ctx, 11, 24, 18, 4, '#0f172a'); // chin guard
+    // Visor
+    if (style === 'cyber') {
+      rect(ctx, 10, 14, 20, 7, '#090d16');
+      rect(ctx, 11, 15, 18, 5, visor);
+      rect(ctx, 13, 16, 6, 2, '#ffffff');
+    } else {
+      rect(ctx, 11, 13, 18, 8, '#090d16');
+      rect(ctx, 12, 14, 16, 6, visor);
+      rect(ctx, 13, 15, 5, 2, '#ffffff');
+      rect(ctx, 19, 15, 2, 1, '#ffffff');
+    }
+    // Side ear pods
+    rect(ctx, 8, 15, 2, 7, '#cbd5e1');
+    rect(ctx, 30, 15, 2, 7, '#cbd5e1');
+  } else {
+    // Open-face 16-bit Street Driver (Shades / JDM Bandana / Turbo Cap)
+    rect(ctx, 12, 10, 16, 17, '#f1c27d');
+    rect(ctx, 13, 25, 14, 2, '#d49a6a');
+    // Hair
+    rect(ctx, 11, 8, 18, 6, '#1e1b4b');
+    rect(ctx, 10, 11, 3, 7, '#1e1b4b');
+    rect(ctx, 27, 11, 3, 7, '#1e1b4b');
+
+    if (style === 'bandana') {
+      rect(ctx, 10, 10, 20, 4, suit);
+      rect(ctx, 12, 11, 16, 1, '#ffffff');
+      rect(ctx, 29, 11, 4, 3, suit); // bandana knot tail
+      rect(ctx, 31, 13, 3, 3, suit);
+      // Focused eyes
+      rect(ctx, 15, 17, 3, 2, '#0f172a');
+      rect(ctx, 22, 17, 3, 2, '#0f172a');
+    } else if (style === 'cap') {
+      rect(ctx, 11, 6, 18, 6, suit);
+      rect(ctx, 10, 11, 22, 2, visor); // cap brim
+      rect(ctx, 17, 7, 6, 3, '#ffffff'); // cap badge
+      rect(ctx, 15, 17, 3, 2, '#0f172a');
+      rect(ctx, 22, 17, 3, 2, '#0f172a');
+    } else {
+      // Retro racing shades
+      rect(ctx, 12, 15, 7, 4, '#090d16');
+      rect(ctx, 21, 15, 7, 4, '#090d16');
+      rect(ctx, 13, 16, 5, 2, visor);
+      rect(ctx, 22, 16, 5, 2, visor);
+      rect(ctx, 19, 16, 2, 1, '#cbd5e1');
+    }
+    // Confident smirk
+    rect(ctx, 17, 22, 6, 2, '#7c2d12');
+    rect(ctx, 18, 22, 4, 1, '#ffffff');
+  }
+
+  return c;
+}

@@ -295,11 +295,15 @@
       <!-- CAREER MODE SCREEN (LIGA APEX — 6 CHAPTERS) -->
       <div id="screen-career" class="overlay-screen">
         <div class="garage-header">
-          <div>
-            <span class="step-tag">MODO CARREIRA • LIGA APEX</span>
-            <h2>👑 CARREIRA — <span id="career-rank-label" style="color:#ffcc00">NOVATO</span></h2>
+          <div class="career-pilot-badge" id="btn-open-pilot-card" title="Editar seu Piloto">
+            <div id="career-pilot-avatar" class="pilot-avatar-box"></div>
+            <div>
+              <span class="step-tag">CARREIRA • <span id="career-pilot-trait-tag">⚡ VELOCISTA</span></span>
+              <h2 style="font-size:15px;">👑 <span id="career-pilot-name">PILOTO</span> — <span id="career-rank-label" style="color:#ffcc00">NOVATO</span></h2>
+            </div>
           </div>
           <div style="display:flex;gap:8px;align-items:center;">
+            <button id="btn-edit-pilot" class="diff-btn pcr-sm" style="border-color:#00e5ff;color:#00e5ff;">✏️ PILOTO</button>
             <div class="credits-pill" style="border-color:#ffcc00;color:#ffcc00;">⭐ <span id="career-stars-total">0</span>/18</div>
             <div class="credits-pill">💰 <span id="career-credits">500</span> CR</div>
           </div>
@@ -409,6 +413,72 @@
         <div class="screen-footer">
           <button id="btn-lan-back" class="retro-btn ghost">← VOLTAR AO MENU</button>
           <span class="garage-tip">Dica: Você também pode abrir 2 abas neste navegador para testar!</span>
+        </div>
+      </div>
+
+      <!-- CAREER PILOT CREATOR MODAL -->
+      <div id="screen-pilot-creator" class="overlay-screen modal-dim">
+        <div class="modal-box wide pilot-modal">
+          <div class="step-tag">CRIADOR DE PERSONAGEM • LIGA APEX</div>
+          <h2>🧑‍🚀 CRIE SEU PILOTO</h2>
+
+          <div class="pilot-creator-grid">
+            <div class="pilot-preview-col">
+              <div id="pilot-preview-box" class="pilot-preview-large"></div>
+              <label class="lan-label" style="margin-top:4px;">NOME DO PILOTO:</label>
+              <input id="pilot-name-input" class="lan-input" type="text" maxlength="14" value="PILOTO" placeholder="SEU NOME" style="width:100%;text-align:center;" />
+            </div>
+
+            <div class="pilot-options-col">
+              <div class="pilot-opt-group">
+                <span class="lan-label">ESTILO / CAPACETE:</span>
+                <div id="pilot-style-btns" class="pilot-chip-row">
+                  <button class="diff-btn pcr-sm active" data-style="helmet">CAPACETE</button>
+                  <button class="diff-btn pcr-sm" data-style="cyber">NEON</button>
+                  <button class="diff-btn pcr-sm" data-style="shades">ÓCULOS</button>
+                  <button class="diff-btn pcr-sm" data-style="bandana">BANDANA</button>
+                  <button class="diff-btn pcr-sm" data-style="cap">BONÉ</button>
+                </div>
+              </div>
+
+              <div class="pilot-opt-group">
+                <span class="lan-label">COR DO CAPACETE / TRAJE:</span>
+                <div id="pilot-suit-btns" class="pilot-swatch-row">
+                  <button class="pilot-swatch active" data-color="#ef4444" style="background:#ef4444" title="Vermelho Apex"></button>
+                  <button class="pilot-swatch" data-color="#0284c7" style="background:#0284c7" title="Azul Turbo"></button>
+                  <button class="pilot-swatch" data-color="#eab308" style="background:#eab308" title="Ouro Solar"></button>
+                  <button class="pilot-swatch" data-color="#16a34a" style="background:#16a34a" title="Verde Tóxico"></button>
+                  <button class="pilot-swatch" data-color="#9333ea" style="background:#9333ea" title="Roxo Neon"></button>
+                  <button class="pilot-swatch" data-color="#f8fafc" style="background:#f8fafc" title="Branco Fantasma"></button>
+                </div>
+              </div>
+
+              <div class="pilot-opt-group">
+                <span class="lan-label">COR DA VISEIRA / DETALHE:</span>
+                <div id="pilot-visor-btns" class="pilot-swatch-row">
+                  <button class="pilot-swatch active" data-color="#00e5ff" style="background:#00e5ff" title="Ciano"></button>
+                  <button class="pilot-swatch" data-color="#facc15" style="background:#facc15" title="Dourado"></button>
+                  <button class="pilot-swatch" data-color="#f472b6" style="background:#f472b6" title="Rosa Neon"></button>
+                  <button class="pilot-swatch" data-color="#32ff7e" style="background:#32ff7e" title="Esmeralda"></button>
+                  <button class="pilot-swatch" data-color="#334155" style="background:#334155" title="Fumê"></button>
+                </div>
+              </div>
+
+              <div class="pilot-opt-group">
+                <span class="lan-label">ESTILO DE PILOTAGEM (BÔNUS NA CARREIRA):</span>
+                <div id="pilot-trait-btns" class="pilot-chip-row">
+                  <button class="diff-btn pcr-sm active" data-trait="speed">⚡ VELOCISTA (+5% ACEL)</button>
+                  <button class="diff-btn pcr-sm" data-trait="drift">💨 DRIFTER (+12% DRIFT)</button>
+                  <button class="diff-btn pcr-sm" data-trait="tech">🛡️ ESTRATEGISTA (-12% GASTO)</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="modal-actions row">
+            <button id="btn-pilot-save" class="retro-btn primary">✅ SALVAR PILOTO</button>
+            <button id="btn-pilot-cancel" class="retro-btn ghost">CANCELAR</button>
+          </div>
         </div>
       </div>
 

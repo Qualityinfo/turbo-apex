@@ -18,7 +18,7 @@ import {
   CAREER_RANKS,
   getUpgradedCar,
 } from './config.js';
-import { buildSpriteBank, createCarSprite, createSideCarSprite, createPlayerCarSpriteSet } from './sprites.js';
+import { buildSpriteBank, createCarSprite, createSideCarSprite, createPlayerCarSpriteSet, createDriverPortrait } from './sprites.js';
 import { RetroAudio } from './audio.js';
 import { RaceEngine } from './engine.js';
 import { GameRenderer, formatTime } from './renderer.js';
@@ -143,6 +143,14 @@ class TurboApexApp {
   }
 
   loadCareer() {
+    const defaultPilot = {
+      created: false,
+      name: 'PILOTO',
+      style: 'helmet',
+      suitColor: '#ef4444',
+      visorColor: '#00e5ff',
+      trait: 'speed',
+    };
     try {
       const saved = JSON.parse(localStorage.getItem(CAREER_STORAGE_KEY) || 'null');
       if (saved && typeof saved.unlockedChapter === 'number') {
@@ -150,12 +158,13 @@ class TurboApexApp {
           unlockedChapter: Math.max(0, Math.min(CAREER_EVENTS.length - 1, saved.unlockedChapter)),
           stars: saved.stars || {},
           claimedFirstWin: saved.claimedFirstWin || {},
+          pilot: { ...defaultPilot, ...(saved.pilot || {}) },
         };
       }
     } catch {
       // ignore storage errors
     }
-    return { unlockedChapter: 0, stars: {}, claimedFirstWin: {} };
+    return { unlockedChapter: 0, stars: {}, claimedFirstWin: {}, pilot: defaultPilot };
   }
 
   saveCareer() {
@@ -656,7 +665,14 @@ class TurboApexApp {
       this.audio.init();
       this.mode = 'career';
       this.openCareerScreen();
+      if (!this.career.pilot?.created) {
+        this.openPilotCreator();
+      }
     });
+
+    document.getElementById('btn-edit-pilot')?.addEventListener('click', () => this.openPilotCreator());
+    document.getElementById('btn-open-pilot-card')?.addEventListener('click', () => this.openPilotCreator());
+    this.bindPilotCreatorUI();
 
     document.getElementById('btn-career-back')?.addEventListener('click', () => this.showScreen('title'));
     document.getElementById('btn-career-garage')?.addEventListener('click', () => {
@@ -1355,6 +1371,101 @@ class TurboApexApp {
     });
   }
 
+  getPilotTraitLabel(trait) {
+    if (trait === 'drift') return '💨 DRIFTER (+12% DRIFT)';
+    if (trait === 'tech') return '🛡️ ESTRATEGISTA (-12% GASTO)';
+    return '⚡ VELOCISTA (+5% ACEL)';
+  }
+
+  bindPilotCreatorUI() {
+    this._draftPilot = { ...(this.career.pilot || {}) };
+
+    const refreshPreview = () => {
+      const box = document.getElementById('pilot-preview-box');
+      if (!box) return;
+      box.innerHTML = '';
+      box.appendChild(createDriverPortrait(this._draftPilot));
+    };
+
+    document.querySelectorAll('#pilot-style-btns button').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this._draftPilot.style = btn.dataset.style;
+        document.querySelectorAll('#pilot-style-btns button').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        refreshPreview();
+      });
+    });
+
+    document.querySelectorAll('#pilot-suit-btns button').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this._draftPilot.suitColor = btn.dataset.color;
+        document.querySelectorAll('#pilot-suit-btns button').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        refreshPreview();
+      });
+    });
+
+    document.querySelectorAll('#pilot-visor-btns button').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this._draftPilot.visorColor = btn.dataset.color;
+        document.querySelectorAll('#pilot-visor-btns button').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        refreshPreview();
+      });
+    });
+
+    document.querySelectorAll('#pilot-trait-btns button').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this._draftPilot.trait = btn.dataset.trait;
+        document.querySelectorAll('#pilot-trait-btns button').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+      });
+    });
+
+    document.getElementById('btn-pilot-save')?.addEventListener('click', () => {
+      const nameInput = document.getElementById('pilot-name-input');
+      const cleanName = (nameInput?.value || 'PILOTO').replace(/[<>&"'`]/g, '').trim().slice(0, 14).toUpperCase() || 'PILOTO';
+      this.career.pilot = {
+        ...this._draftPilot,
+        name: cleanName,
+        created: true,
+      };
+      this.saveCareer();
+      document.getElementById('screen-pilot-creator')?.classList.remove('active');
+      this.openCareerScreen();
+    });
+
+    document.getElementById('btn-pilot-cancel')?.addEventListener('click', () => {
+      document.getElementById('screen-pilot-creator')?.classList.remove('active');
+    });
+  }
+
+  openPilotCreator() {
+    this._draftPilot = { ...(this.career.pilot || {}) };
+    const nameInput = document.getElementById('pilot-name-input');
+    if (nameInput) nameInput.value = this._draftPilot.name || 'PILOTO';
+
+    document.querySelectorAll('#pilot-style-btns button').forEach((b) => {
+      b.classList.toggle('active', b.dataset.style === this._draftPilot.style);
+    });
+    document.querySelectorAll('#pilot-suit-btns button').forEach((b) => {
+      b.classList.toggle('active', b.dataset.color === this._draftPilot.suitColor);
+    });
+    document.querySelectorAll('#pilot-visor-btns button').forEach((b) => {
+      b.classList.toggle('active', b.dataset.color === this._draftPilot.visorColor);
+    });
+    document.querySelectorAll('#pilot-trait-btns button').forEach((b) => {
+      b.classList.toggle('active', b.dataset.trait === this._draftPilot.trait);
+    });
+
+    const box = document.getElementById('pilot-preview-box');
+    if (box) {
+      box.innerHTML = '';
+      box.appendChild(createDriverPortrait(this._draftPilot));
+    }
+    document.getElementById('screen-pilot-creator')?.classList.add('active');
+  }
+
   openCareerScreen() {
     this.mode = 'career';
     this.updateCreditBadges();
@@ -1363,6 +1474,18 @@ class TurboApexApp {
     const rankEl = document.getElementById('career-rank-label');
     if (starsEl) starsEl.textContent = String(totalStars);
     if (rankEl) rankEl.textContent = this.getCareerRankLabel();
+
+    // Update Custom Pilot Avatar, Name & Trait Badge in Career Header
+    const pilot = this.career.pilot || { name: 'PILOTO', style: 'helmet', suitColor: '#ef4444', visorColor: '#00e5ff', trait: 'speed' };
+    const avatarEl = document.getElementById('career-pilot-avatar');
+    if (avatarEl) {
+      avatarEl.innerHTML = '';
+      avatarEl.appendChild(createDriverPortrait(pilot));
+    }
+    const pNameEl = document.getElementById('career-pilot-name');
+    const pTraitEl = document.getElementById('career-pilot-trait-tag');
+    if (pNameEl) pNameEl.textContent = pilot.name || 'PILOTO';
+    if (pTraitEl) pTraitEl.textContent = this.getPilotTraitLabel(pilot.trait);
 
     const rawCar = CARS[this.selectedCarIdx] || CARS[0];
     const carChip = document.getElementById('career-car-chip');
@@ -1435,13 +1558,26 @@ class TurboApexApp {
     this.selectedCareerIdx = chapterIdx;
     const track = TRACKS[ev.trackIdx] || TRACKS[0];
     const baseCar = CARS[this.selectedCarIdx] || CARS[0];
-    const car = this.getConfiguredCar(baseCar);
+    const baseCfgCar = this.getConfiguredCar(baseCar);
+    // Apply custom Career Pilot Driving Style bonus (strictly preserving car's maxKmh speed limit!)
+    const trait = this.career.pilot?.trait || 'speed';
+    const car = {
+      ...baseCfgCar,
+      physics: {
+        ...baseCfgCar.physics,
+        accel: Math.round(baseCfgCar.physics.accel * (trait === 'speed' ? 1.05 : 1.0)),
+        driftBoost: baseCfgCar.physics.driftBoost * (trait === 'drift' ? 1.08 : 1.0),
+        fuelBurn: (baseCfgCar.physics.fuelBurn || 1.0) * (trait === 'tech' ? 0.88 : 1.0),
+        tireDurability: (baseCfgCar.physics.tireDurability || 1.0) * (trait === 'tech' ? 1.14 : 1.0),
+      },
+    };
     this.syncCarSprites(baseCar);
     const difficulty = DIFFICULTIES[ev.difficultyIdx] || DIFFICULTIES[1];
 
     this.resultsShown = false;
     this.engine.startRace(track, car, difficulty, this.gearboxMode, ev.laps, 'career');
-    this.engine.triggerBanner(`👑 CAP.${ev.chapter}: ${ev.rivalName}`, '#ffcc00', 2.0);
+    const pilotName = this.career.pilot?.name || 'PILOTO';
+    this.engine.triggerBanner(`👑 ${pilotName} VS ${ev.rivalName}`, '#ffcc00', 2.0);
     this.audio.startMusic(track.musicTrack);
     this.showScreen('race');
   }
@@ -1811,7 +1947,9 @@ class TurboApexApp {
         telEl.className = 'telemetry-strip';
         document.getElementById('res-stats').insertAdjacentElement('afterend', telEl);
       }
+      const pilotName = this.career.pilot?.name || 'PILOTO';
       telEl.innerHTML = `
+        <span>🧑‍🚀 Piloto: <b>${this.escapeHtml(pilotName)}</b></span>
         <span>👑 Patente: <b>${this.getCareerRankLabel()}</b></span>
         <span>⭐ Total: <b>${this.getCareerTotalStars()}/18</b></span>
         <span>🚀 Vel. Máx: <b>${tel.maxKmh} km/h</b></span>

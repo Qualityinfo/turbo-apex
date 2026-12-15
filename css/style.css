@@ -1794,6 +1794,97 @@ kbd {
   flex-wrap: wrap;
 }
 
+.career-pilot-badge {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.pilot-avatar-box {
+  width: 44px;
+  height: 44px;
+  border-radius: 6px;
+  border: 2px solid #00e5ff;
+  background: #0b132b;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.pilot-avatar-box canvas,
+.pilot-preview-large canvas {
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  display: block;
+}
+
+.pilot-creator-grid {
+  display: grid;
+  grid-template-columns: 150px 1fr;
+  gap: 14px;
+  width: 100%;
+  text-align: left;
+  align-items: start;
+}
+
+.pilot-preview-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.pilot-preview-large {
+  width: 112px;
+  height: 112px;
+  border-radius: 8px;
+  border: 2.5px solid #ffcc00;
+  background: #0b132b;
+  overflow: hidden;
+  box-shadow: 0 0 18px rgba(255, 204, 0, 0.2);
+}
+
+.pilot-options-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pilot-opt-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pilot-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.pilot-swatch-row {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.pilot-swatch {
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  cursor: pointer;
+  transition: transform 0.1s, border-color 0.1s;
+}
+
+.pilot-swatch.active {
+  border-color: #ffffff;
+  transform: scale(1.16);
+  box-shadow: 0 0 0 2px #00e5ff;
+}
+
 .pcr-legend {
   padding: 4px 12px !important;
   font-size: 10px !important;
