@@ -97,11 +97,20 @@ export class RaceEngine {
       backfireTimer: 0,
       revLimiterHit: false,
 
-      // Fuel, Tires, Damage & Pit-Stop (Classic Top Gear)
+      // Fuel, Tires, Damage & Pit-Stop (Classic Top Gear + Motorsport Tire Temp)
       fuel: 100, // 0..100
       tires: 100, // 0..100
+      tireTemp: 64, // °C: <80 cold, 80..106 optimal grip, >112 overheated
       tireBlown: false,
       lowTireWarned: false,
+      // Live Motorsport Sector Splits (S1 / S2) & Gap to Rival Ahead
+      lastSector: 0,
+      sectorStartTime: 0,
+      bestSectors: [Infinity, Infinity],
+      sectorDeltaText: '',
+      sectorDeltaColor: '#32ff7e',
+      sectorDeltaTimer: 0,
+      gapAheadSec: null,
       health: 100, // 0..100 structural/engine integrity
       criticalDamage: false,
       lowHealthWarned: false,
@@ -451,7 +460,15 @@ export class RaceEngine {
       if (this.countdownTimer <= 0) {
         this.phase = 'racing';
         this.audio.playBeep(true);
-        this.triggerBanner('VAI!!', '#32ff7e', 1.1);
+        // Realistic Launch Control: holding RPM in sweet spot (5000-7400) gives a crisp Perfect Launch!
+        if (input.up && p.rpm >= 5000 && p.rpm <= 7400) {
+          p.speed = Math.max(p.speed, 2200);
+          p.shiftBoostTimer = 0.65;
+          this.audio.playBoost(1.05);
+          this.triggerBanner('⚡ LARGADA PERFEITA!', '#32ff7e', 1.25);
+        } else {
+          this.triggerBanner('VAI!!', '#32ff7e', 1.1);
+        }
         if (this.player2) {
           this.player2.bannerText = 'VAI!!';
           this.player2.bannerColor = '#32ff7e';
@@ -459,9 +476,9 @@ export class RaceEngine {
           this.player2.bannerDuration = 1.1;
         }
       }
-      // Rev engine during countdown if player holds throttle
-      const targetRev = input.up ? 6800 : IDLE_RPM;
-      p.rpm += (targetRev - p.rpm) * Math.min(1, dt * 8);
+      // Rev engine during countdown if player holds throttle (climbs smoothly so you can feather the sweet spot!)
+      const targetRev = input.up ? 8400 : IDLE_RPM;
+      p.rpm += (targetRev - p.rpm) * Math.min(1, dt * (input.up ? 3.2 : 6.5));
       p.rpmNorm = clamp((p.rpm - IDLE_RPM) / (REDLINE_RPM - IDLE_RPM), 0.1, 1);
       this.audio.updateEngine(p.rpmNorm, p.gear, false, false, true);
       return;
@@ -514,6 +531,20 @@ export class RaceEngine {
     if (p.nearMissCooldown > 0) p.nearMissCooldown = Math.max(0, p.nearMissCooldown - dt);
     if (p.posPopTimer > 0) p.posPopTimer = Math.max(0, p.posPopTimer - dt);
     if (p.pitCooldown > 0) p.pitCooldown = Math.max(0, p.pitCooldown - dt);
+    if (p.sectorDeltaTimer > 0) p.sectorDeltaTimer = Math.max(0, p.sectorDeltaTimer - dt);
+
+    // Live Motorsport Tire Temperature Simulation (64°C cold -> 80..106°C optimal -> >112°C overheated!)
+    if (p1Active && !p.pitting) {
+      const isWetCool = !p.inTunnel && (this.weatherType === 'rain' || this.weatherType === 'snow');
+      const heatInput =
+        (p.drifting ? 15.5 : 0) +
+        (Math.abs(playerSeg.curve) > 1.8 && speedRatio > 0.55 ? Math.abs(playerSeg.curve) * 1.45 * speedRatio : 0) +
+        (p.braking && speedRatio > 0.4 ? 6.5 : 0) +
+        (p.offRoad ? 5.0 : 0);
+      const coolRate = (isWetCool ? 8.2 : 5.4) * (0.4 + speedRatio * 0.8);
+      const ambient = isWetCool ? 56 : 68;
+      p.tireTemp = clamp(p.tireTemp + (heatInput - coolRate * ((p.tireTemp - ambient) / 38)) * dt, 52, 128);
+    }
 
     // --- FUEL, TIRE WEAR & PIT-STOP (CLASSIC TOP GEAR) ---
     const pitSeg = playerSeg;
@@ -569,6 +600,7 @@ export class RaceEngine {
         if (p.pitProgress >= 1 && p.fuel >= 100 && p.tires >= 100 && p.health >= 100) {
           p.fuel = 100;
           p.tires = 100;
+          p.tireTemp = 72; // Fresh warm-blanket tires out of the Pit Box!
           p.health = 100;
           p.tireBlown = false;
           p.lowTireWarned = false;
@@ -611,6 +643,7 @@ export class RaceEngine {
               if (Math.abs(playerSeg.curve) > 1.5 && speedRatio > 0.6) wearRate += 0.75;
               if (p.drifting) wearRate += 2.35;
               if (p.offRoad) wearRate += 3.1;
+              if (p.tireTemp > 112) wearRate *= 1.38; // Overheated tires degrade faster!
               p.tires = Math.max(0, p.tires - (wearRate / durability) * dt);
 
               if (p.tires <= 30 && p.tires > 0 && !p.lowTireWarned) {
@@ -1113,8 +1146,10 @@ export class RaceEngine {
       p.bumpVelX = 0;
     }
 
-    // Centrifugal force pulls car to the outside of curves (inside apex curb gives +8% bite!)
+    // Centrifugal force: accounts for Tire Temperature grip window + Weight Transfer under full throttle!
     const gripMult = phys.gripMult || 1;
+    const tireTempGrip = p.tireTemp >= 80 && p.tireTemp <= 106 ? 0.94 : p.tireTemp > 112 ? 1.12 : p.tireTemp < 72 ? 1.07 : 1.0;
+    const throttleUndersteer = input.up && !p.braking && Math.abs(playerSeg.curve) > 2.6 && speedRatio > 0.72 ? 1.06 : 1.0;
     const tireSlipMult = p.tireBlown ? 1.65 : p.tires < 30 ? 1.28 : 1.0;
     const isSlippery = this.weatherType === 'rain' || this.weatherType === 'snow';
     const weatherSlipMult = p.inTunnel || !isSlippery ? 1.0 : 1 + this.weatherIntensity * 0.22;
@@ -1123,7 +1158,7 @@ export class RaceEngine {
     // Subtle aerodynamic downforce stabilizes high-speed sweeping corners without feeling rail-locked
     const aeroDownforce = 1 - clamp((speedRatio - 0.65) * 0.14, 0, 0.08);
     const centrifugal =
-      (p.drifting ? 0.20 : 0.35) * gripMult * aeroDownforce * tireSlipMult * weatherSlipMult * oilCentrifugal * insideCurbBite * this.difficulty.centrifugalMult * speedRatio * speedRatio * playerSeg.curve;
+      (p.drifting ? 0.20 : 0.35) * gripMult * tireTempGrip * throttleUndersteer * aeroDownforce * tireSlipMult * weatherSlipMult * oilCentrifugal * insideCurbBite * this.difficulty.centrifugalMult * speedRatio * speedRatio * playerSeg.curve;
     p.x -= centrifugal * dt;
 
     // Physical Pit Wall barrier on the divided Pit Lane straight (prevents phasing through the concrete divider!)
@@ -1192,14 +1227,38 @@ export class RaceEngine {
       });
     }
 
-    // Advance Z & count laps
+    // Advance Z, track live Motorsport Sector Splits (S1 at 33%, S2 at 66%) & count laps
     const prevZ = p.z;
     const dz = p.speed * dt;
     p.z += dz;
     p.totalDistance += dz;
 
+    if (p1Active && this.raceType !== 'drift') {
+      const lapFrac = p.z / trackLen;
+      const curSector = lapFrac >= 0.66 ? 2 : lapFrac >= 0.33 ? 1 : 0;
+      if (curSector > p.lastSector && curSector <= 2) {
+        const secIdx = curSector - 1;
+        const splitTime = p.lapTime - p.sectorStartTime;
+        p.sectorStartTime = p.lapTime;
+        p.lastSector = curSector;
+        if (isFinite(p.bestSectors[secIdx])) {
+          const delta = splitTime - p.bestSectors[secIdx];
+          p.sectorDeltaText = `S${curSector} ${delta <= 0 ? '' : '+'}${delta.toFixed(2)}s`;
+          p.sectorDeltaColor = delta <= 0 ? '#a855f7' : '#facc15';
+          p.sectorDeltaTimer = 2.0;
+        } else {
+          p.sectorDeltaText = `S${curSector} ${splitTime.toFixed(2)}s`;
+          p.sectorDeltaColor = '#32ff7e';
+          p.sectorDeltaTimer = 1.6;
+        }
+        if (splitTime < p.bestSectors[secIdx]) p.bestSectors[secIdx] = splitTime;
+      }
+    }
+
     if (p.z >= this.track.trackLength) {
       p.z -= this.track.trackLength;
+      p.lastSector = 0;
+      p.sectorStartTime = 0;
       if (isRacing && prevZ > this.track.trackLength * 0.5) {
         if (p.lapTime < p.bestLap) p.bestLap = p.lapTime;
         if (p.lap >= this.track.config.laps) {
@@ -1424,13 +1483,23 @@ export class RaceEngine {
     }
 
     let rank = 1;
+    let nearestAheadDist = Infinity;
     for (const ai of this.aiCars) {
       if (ai.eliminated) continue;
-      if (ai.totalDistance > p.totalDistance) rank++;
+      if (ai.totalDistance > p.totalDistance) {
+        rank++;
+        const dAhead = ai.totalDistance - p.totalDistance;
+        if (dAhead < nearestAheadDist) nearestAheadDist = dAhead;
+      }
     }
     for (const rp of this.remotePlayers.values()) {
-      if (rp.totalDistance > p.totalDistance) rank++;
+      if (rp.totalDistance > p.totalDistance) {
+        rank++;
+        const dAhead = rp.totalDistance - p.totalDistance;
+        if (dAhead < nearestAheadDist) nearestAheadDist = dAhead;
+      }
     }
+    p.gapAheadSec = nearestAheadDist < Infinity ? nearestAheadDist / Math.max(4500, p.speed) : null;
     if (this.raceType === 'split' && this.player2) {
       if (this.player2.totalDistance > p.totalDistance) rank++;
       let rank2 = 1;
@@ -1849,7 +1918,9 @@ export class RaceEngine {
         rubber = 1.0 + t * (this.difficulty.rubberBehind - 1.0);
       }
 
-      let targetSpeed = ai.maxSpeed * cornerSlowdown * rubber * (isFinalLap ? 1.02 : 1.0);
+      // Subtle AI tire degradation before scheduled Pit-Stop (fresh tires after pit restore full pace!)
+      const aiTirePace = !ai.hasPitted && ai.lap >= ai.pitLap ? 0.965 : 1.0;
+      let targetSpeed = ai.maxSpeed * cornerSlowdown * rubber * aiTirePace * (isFinalLap ? 1.02 : 1.0);
       if (ai.slipstream > 0.2) targetSpeed *= 1 + ai.slipstream * 0.12;
       if (ai.driftBoostTimer > 0) targetSpeed *= 1.06;
       if (ai.nitroTimer > 0) targetSpeed *= 1.14;
@@ -2105,6 +2176,7 @@ export class RaceEngine {
         if (p.pitProgress >= 1 && p.fuel >= 100 && p.tires >= 100 && p.health >= 100) {
           p.fuel = 100;
           p.tires = 100;
+          p.tireTemp = 72; // Fresh warm-blanket tires out of the Pit Box!
           p.health = 100;
           p.tireBlown = false;
           p.criticalDamage = false;

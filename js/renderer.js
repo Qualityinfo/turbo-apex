@@ -1639,6 +1639,13 @@ export class GameRenderer {
         ctx.fillStyle = engine.difficulty.color;
         ctx.fillText(`DIF: ${engine.difficulty.label}`, 18, 78);
       }
+      if (p.gapAheadSec !== null && isFinite(p.gapAheadSec) && engine.phase === 'racing') {
+        ctx.font = 'bold 9px monospace';
+        ctx.textAlign = 'right';
+        ctx.fillStyle = p.gapAheadSec < 1.2 ? '#32ff7e' : '#facc15';
+        ctx.fillText(`+${Math.min(99.9, p.gapAheadSec).toFixed(1)}s`, 176, 78);
+        ctx.textAlign = 'left';
+      }
 
       // Fuel gauge bar
       const fuelPct = Math.max(0, Math.min(100, p.fuel));
@@ -1657,7 +1664,7 @@ export class GameRenderer {
       ctx.strokeStyle = lowFuelBlink ? '#ff3b6b' : '#334155';
       ctx.strokeRect(fx, 86, fw, 9);
 
-      // Tire wear gauge bar
+      // Tire wear gauge bar + Live Tire Temperature (°C)
       const tirePct = Math.max(0, Math.min(100, p.tires));
       const lowTireBlink = tirePct <= 30 && Math.floor(this.now / 220) % 2 === 0;
       ctx.font = 'bold 9px monospace';
@@ -1665,12 +1672,30 @@ export class GameRenderer {
       ctx.fillText(p.tireBlown ? 'FUROU!' : 'PNEU:', 18, 109);
 
       ctx.fillStyle = '#17203b';
-      ctx.fillRect(fx, 101, fw, 9);
+      ctx.fillRect(fx, 101, fw - 30, 9);
       const tireColor = p.pitting ? '#32ff7e' : tirePct <= 30 ? '#ff3b6b' : tirePct <= 55 ? '#ffcc00' : '#38bdf8';
       ctx.fillStyle = tireColor;
-      ctx.fillRect(fx, 101, Math.round((fw * tirePct) / 100), 9);
+      ctx.fillRect(fx, 101, Math.round(((fw - 30) * tirePct) / 100), 9);
       ctx.strokeStyle = lowTireBlink ? '#ff3b6b' : '#334155';
-      ctx.strokeRect(fx, 101, fw, 9);
+      ctx.strokeRect(fx, 101, fw - 30, 9);
+
+      const tTemp = Math.round(p.tireTemp || 68);
+      const tempCol = tTemp > 112 ? '#ff3b6b' : tTemp >= 80 && tTemp <= 106 ? '#32ff7e' : '#38bdf8';
+      ctx.font = 'bold 8px monospace';
+      ctx.fillStyle = tempCol;
+      ctx.fillText(`${tTemp}°C`, fx + fw - 26, 109);
+
+      // Live F1/GT Sector Split Delta Toast (S1 / S2)
+      if (p.sectorDeltaTimer > 0 && p.sectorDeltaText) {
+        ctx.fillStyle = 'rgba(8, 12, 26, 0.88)';
+        ctx.fillRect(10, 140, 114, 17);
+        ctx.strokeStyle = p.sectorDeltaColor;
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(10, 140, 114, 17);
+        ctx.font = 'bold 9px monospace';
+        ctx.fillStyle = p.sectorDeltaColor;
+        ctx.fillText(p.sectorDeltaText, 16, 151);
+      }
 
       // Car Integrity / Damage gauge bar
       const hpPct = Math.max(0, Math.min(100, p.health));
