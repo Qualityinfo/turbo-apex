@@ -608,3 +608,101 @@ export const DRIFT_TRACK = {
   weather: 'petals',
   tunnelStyle: 'neon',
 };
+
+// ===== CAREER MODE (LIGA APEX — 6 PROGRESSIVE CHAPTERS WITH BOSS RIVALS) =====
+export const CAREER_EVENTS = [
+  {
+    id: 'ch1',
+    chapter: 1,
+    title: 'ESTREIA NA COSTA',
+    tier: 'NOVATO',
+    trackIdx: 0, // Sunset Coast
+    laps: 2,
+    difficultyIdx: 0, // Fácil
+    targetPos: 3,
+    targetLabel: 'TOP 3',
+    firstWinBonus: 800,
+    rivalName: 'KAI "DRIFTER"',
+    rivalQuote: 'Mostre que você sabe segurar o volante na chuva tropical.',
+  },
+  {
+    id: 'ch2',
+    chapter: 2,
+    title: 'FÚRIA NO CÂNION',
+    tier: 'AMADOR',
+    trackIdx: 1, // Red Canyon
+    laps: 3,
+    difficultyIdx: 0, // Fácil
+    targetPos: 3,
+    targetLabel: 'TOP 3',
+    firstWinBonus: 1200,
+    rivalName: 'DANTE "SCORPION"',
+    rivalQuote: 'Os barrancos do deserto não perdoam quem freia tarde!',
+  },
+  {
+    id: 'ch3',
+    chapter: 3,
+    title: 'REIS DO NEON',
+    tier: 'PROFISSIONAL',
+    trackIdx: 2, // Neon Metro
+    laps: 3,
+    difficultyIdx: 1, // Médio
+    targetPos: 2,
+    targetLabel: 'TOP 2',
+    firstWinBonus: 1800,
+    rivalName: 'YUKI "NEON"',
+    rivalQuote: 'A cidade é minha de madrugada. Tente acompanhar meu vácuo!',
+  },
+  {
+    id: 'ch4',
+    chapter: 4,
+    title: 'DESAFIO ALPINO',
+    tier: 'ESPECIALISTA',
+    trackIdx: 3, // Alpine Peak
+    laps: 3,
+    difficultyIdx: 1, // Médio
+    targetPos: 2,
+    targetLabel: 'TOP 2',
+    firstWinBonus: 2400,
+    rivalName: 'VIKTOR "FROST"',
+    rivalQuote: 'Neve, neblina e curvas cegas... boa sorte para ver meu para-choque.',
+  },
+  {
+    id: 'ch5',
+    chapter: 5,
+    title: 'DUELO SAKURA',
+    tier: 'MESTRE',
+    trackIdx: 4, // Sakura Highway
+    laps: 4,
+    difficultyIdx: 2, // Difícil
+    targetPos: 1,
+    targetLabel: '1º LUGAR',
+    firstWinBonus: 3200,
+    rivalName: 'KENJI "SAKURA"',
+    rivalQuote: 'Aqui só vale a vitória. Um erro e você perde o campeonato.',
+  },
+  {
+    id: 'ch6',
+    chapter: 6,
+    title: 'FINAL VULCÂNICA',
+    tier: 'LENDA APEX',
+    trackIdx: 5, // Volcano Ridge
+    laps: 4,
+    difficultyIdx: 2, // Difícil
+    targetPos: 1,
+    targetLabel: '1º LUGAR',
+    firstWinBonus: 5000,
+    unlockCarId: 'solaris',
+    rivalName: 'REX "APEX KING"',
+    rivalQuote: 'Vença no Vulcão e o trono da Liga Apex — e o SOLARIS HYPER — são seus!',
+  },
+];
+
+export const CAREER_RANKS = [
+  { minStars: 0, label: 'NOVATO' },
+  { minStars: 3, label: 'PILOTO DE RUA' },
+  { minStars: 6, label: 'CORREDOR PRO' },
+  { minStars: 10, label: 'ESPECIALISTA' },
+  { minStars: 14, label: 'MESTRE DO APEX' },
+  { minStars: 18, label: '👑 LENDA APEX' },
+];

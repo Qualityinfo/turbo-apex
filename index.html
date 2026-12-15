@@ -99,7 +99,11 @@
 
         <!-- Zone 3: Organized Action Menu (Main Row + Dedicated Multiplayer Row) -->
         <div class="pcr-menu-stack">
-          <div class="pcr-bottom-dock cols-5">
+          <div class="pcr-bottom-dock cols-6">
+            <button id="btn-mode-career" class="pcr-dock-btn dock-career">
+              <span class="dock-ico">👑</span>
+              <span class="dock-txt">CARREIRA</span>
+            </button>
             <button id="btn-mode-championship" class="pcr-dock-btn dock-race">
               <span class="dock-ico">🏆</span>
               <span class="dock-txt">CAMPEONATO</span>
@@ -284,6 +288,39 @@
           <div style="display:flex;gap:10px;align-items:center;">
             <span id="prerace-car-chip" class="car-speed-badge">BLAZE GT • 285 KM/H</span>
             <button id="btn-track-start" class="retro-btn primary">🏁 LARGAR!</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- CAREER MODE SCREEN (LIGA APEX — 6 CHAPTERS) -->
+      <div id="screen-career" class="overlay-screen">
+        <div class="garage-header">
+          <div>
+            <span class="step-tag">MODO CARREIRA • LIGA APEX</span>
+            <h2>👑 CARREIRA — <span id="career-rank-label" style="color:#ffcc00">NOVATO</span></h2>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <div class="credits-pill" style="border-color:#ffcc00;color:#ffcc00;">⭐ <span id="career-stars-total">0</span>/18</div>
+            <div class="credits-pill">💰 <span id="career-credits">500</span> CR</div>
+          </div>
+        </div>
+
+        <div id="career-grid" class="card-grid cols-3 career-grid"></div>
+
+        <div id="career-boss-bar" class="career-boss-bar">
+          <div class="career-boss-info">
+            <span class="p1-tag" style="background:#ffcc00;color:#111;">RIVAL CHEFE</span>
+            <b id="career-rival-name">KAI "DRIFTER"</b>
+            <span id="career-rival-quote" style="color:#cbd5e1;font-style:italic;">"Mostre que você sabe segurar o volante!"</span>
+          </div>
+        </div>
+
+        <div class="screen-footer">
+          <button id="btn-career-back" class="retro-btn ghost">← MENU</button>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <span id="career-car-chip" class="car-speed-badge">BLAZE GT • 285 KM/H</span>
+            <button id="btn-career-garage" class="retro-btn secondary">🔧 GARAGEM</button>
+            <button id="btn-career-start" class="retro-btn primary">👑 CORRER CAPÍTULO!</button>
           </div>
         </div>
       </div>

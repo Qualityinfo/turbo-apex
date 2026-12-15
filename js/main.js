@@ -14,6 +14,8 @@ import {
   UPGRADE_DEFS,
   COMPONENT_DEFS,
   PAINT_DEFS,
+  CAREER_EVENTS,
+  CAREER_RANKS,
   getUpgradedCar,
 } from './config.js';
 import { buildSpriteBank, createCarSprite, createSideCarSprite, createPlayerCarSpriteSet } from './sprites.js';
@@ -24,6 +26,7 @@ import { LanClient } from './lan.js';
 
 const STORAGE_KEY = 'turbo_apex_16_records_v1';
 const GARAGE_STORAGE_KEY = 'turbo_apex_16_garage_v1';
+const CAREER_STORAGE_KEY = 'turbo_apex_16_career_v1';
 
 // Capture beforeinstallprompt immediately at script load so it is NEVER missed before DOMContentLoaded!
 let earlyInstallPrompt = null;
@@ -57,6 +60,8 @@ class TurboApexApp {
     this.championshipPoints = {};
     this.records = this.loadRecords();
     this.garage = this.loadGarage();
+    this.career = this.loadCareer();
+    this.selectedCareerIdx = Math.min(this.career.unlockedChapter, CAREER_EVENTS.length - 1);
     this.garageReturnScreen = 'title';
     this.garageCarIdx = 0;
     this.garageTab = 'cars'; // 'cars' | 'parts' | 'components' | 'paints'
@@ -135,6 +140,43 @@ class TurboApexApp {
     } catch {
       return {};
     }
+  }
+
+  loadCareer() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(CAREER_STORAGE_KEY) || 'null');
+      if (saved && typeof saved.unlockedChapter === 'number') {
+        return {
+          unlockedChapter: Math.max(0, Math.min(CAREER_EVENTS.length - 1, saved.unlockedChapter)),
+          stars: saved.stars || {},
+          claimedFirstWin: saved.claimedFirstWin || {},
+        };
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return { unlockedChapter: 0, stars: {}, claimedFirstWin: {} };
+  }
+
+  saveCareer() {
+    try {
+      localStorage.setItem(CAREER_STORAGE_KEY, JSON.stringify(this.career));
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+
+  getCareerTotalStars() {
+    return Object.values(this.career.stars || {}).reduce((acc, v) => acc + (Number(v) || 0), 0);
+  }
+
+  getCareerRankLabel() {
+    const total = this.getCareerTotalStars();
+    let label = CAREER_RANKS[0].label;
+    for (const r of CAREER_RANKS) {
+      if (total >= r.minStars) label = r.label;
+    }
+    return label;
   }
 
   loadGarage() {
@@ -224,8 +266,10 @@ class TurboApexApp {
   updateCreditBadges() {
     const titleEl = document.getElementById('title-credits');
     const garageEl = document.getElementById('garage-credits');
+    const careerEl = document.getElementById('career-credits');
     if (titleEl) titleEl.textContent = String(this.garage.credits);
     if (garageEl) garageEl.textContent = String(this.garage.credits);
+    if (careerEl) careerEl.textContent = String(this.garage.credits);
   }
 
   openGarage(returnScreen = 'title', carIdx = this.selectedCarIdx, tab = this.garageTab) {
@@ -520,6 +564,7 @@ class TurboApexApp {
       car: 'screen-car',
       track: 'screen-track',
       garage: 'screen-garage',
+      career: 'screen-career',
       lan: 'screen-lan',
       pause: 'screen-pause',
       results: 'screen-results',
@@ -606,7 +651,21 @@ class TurboApexApp {
       });
     });
 
-    // Title buttons (go straight to Pre-Race Setup or Garage!)
+    // Title buttons (go straight to Pre-Race Setup, Career, LAN or Garage!)
+    document.getElementById('btn-mode-career')?.addEventListener('click', () => {
+      this.audio.init();
+      this.mode = 'career';
+      this.openCareerScreen();
+    });
+
+    document.getElementById('btn-career-back')?.addEventListener('click', () => this.showScreen('title'));
+    document.getElementById('btn-career-garage')?.addEventListener('click', () => {
+      this.openGarage('career', this.selectedCarIdx, 'parts');
+    });
+    document.getElementById('btn-career-start')?.addEventListener('click', () => {
+      this.startCareerEvent(this.selectedCareerIdx);
+    });
+
     document.getElementById('btn-mode-championship').addEventListener('click', () => {
       this.audio.init();
       this.mode = 'championship';
@@ -686,7 +745,11 @@ class TurboApexApp {
     // Garage back
     document.getElementById('btn-garage-back').addEventListener('click', () => {
       this.renderCarCards();
-      this.showScreen(this.garageReturnScreen);
+      if (this.garageReturnScreen === 'career') {
+        this.openCareerScreen();
+      } else {
+        this.showScreen(this.garageReturnScreen);
+      }
     });
 
     // Pre-race Track & Difficulty screen
@@ -709,6 +772,10 @@ class TurboApexApp {
         this.showScreen('lan');
         return;
       }
+      if (this.mode === 'career') {
+        this.startCareerEvent(this.selectedCareerIdx);
+        return;
+      }
       const idx = this.mode === 'championship' ? this.championshipRound : this.selectedTrackIdx;
       this.beginRace(idx);
     });
@@ -722,6 +789,10 @@ class TurboApexApp {
         this.showScreen('lan');
         return;
       }
+      if (this.mode === 'career') {
+        this.startCareerEvent(this.selectedCareerIdx);
+        return;
+      }
       const idx = this.mode === 'championship' ? this.championshipRound : this.selectedTrackIdx;
       this.beginRace(idx);
     });
@@ -733,6 +804,13 @@ class TurboApexApp {
         this.lan.backToLobby();
         this.audio.stopMusic();
         this.showScreen('lan');
+        return;
+      }
+      if (this.mode === 'career') {
+        if (this.selectedCareerIdx + 1 <= this.career.unlockedChapter && this.selectedCareerIdx + 1 < CAREER_EVENTS.length) {
+          this.selectedCareerIdx++;
+        }
+        this.openCareerScreen();
         return;
       }
       if (this.mode === 'championship') {
@@ -1277,6 +1355,97 @@ class TurboApexApp {
     });
   }
 
+  openCareerScreen() {
+    this.mode = 'career';
+    this.updateCreditBadges();
+    const totalStars = this.getCareerTotalStars();
+    const starsEl = document.getElementById('career-stars-total');
+    const rankEl = document.getElementById('career-rank-label');
+    if (starsEl) starsEl.textContent = String(totalStars);
+    if (rankEl) rankEl.textContent = this.getCareerRankLabel();
+
+    const rawCar = CARS[this.selectedCarIdx] || CARS[0];
+    const carChip = document.getElementById('career-car-chip');
+    if (carChip) carChip.textContent = `${rawCar.name} • ${rawCar.maxKmh} KM/H`;
+
+    if (this.selectedCareerIdx > this.career.unlockedChapter) {
+      this.selectedCareerIdx = this.career.unlockedChapter;
+    }
+
+    const grid = document.getElementById('career-grid');
+    if (grid) {
+      grid.innerHTML = '';
+      CAREER_EVENTS.forEach((ev, idx) => {
+        const unlocked = idx <= this.career.unlockedChapter;
+        const stars = this.career.stars[ev.id] || 0;
+        const tr = TRACKS[ev.trackIdx] || TRACKS[0];
+        const diff = DIFFICULTIES[ev.difficultyIdx] || DIFFICULTIES[1];
+        const card = document.createElement('div');
+        card.className = `select-card career-card ${idx === this.selectedCareerIdx ? 'selected' : ''} ${unlocked ? '' : 'locked'} ${stars > 0 ? 'completed' : ''}`;
+
+        const starStr = [1, 2, 3]
+          .map((n) => `<span class="${n <= stars ? '' : 'off'}">★</span>`)
+          .join('');
+        const statusTag = !unlocked
+          ? '<span style="color:#94a3b8">🔒 BLOQUEADO</span>'
+          : stars > 0
+          ? '<span style="color:#32ff7e">✅ CONCLUÍDO</span>'
+          : '<span style="color:#ffcc00">▶ PRÓXIMO</span>';
+
+        card.innerHTML = `
+          <div class="career-card-top">
+            <span style="color:#00e5ff">CAP. ${ev.chapter} • ${ev.tier}</span>
+            <span class="career-stars">${starStr}</span>
+          </div>
+          <div class="card-title" style="font-size:12px;">${ev.title}</div>
+          <div class="card-sub">${tr.name} • ${ev.laps}V • ${diff.label}</div>
+          <div class="career-meta-row">
+            <span>META: <b style="color:#ffcc00">${ev.targetLabel}</b></span>
+            <span style="color:#32ff7e;font-weight:900">+${ev.firstWinBonus} CR</span>
+          </div>
+          <div class="career-meta-row">
+            <span>${statusTag}</span>
+            ${ev.unlockCarId ? '<span style="color:#facc15;font-size:9px;font-weight:900">🏆 SOLARIS</span>' : ''}
+          </div>
+        `;
+
+        card.addEventListener('click', () => {
+          if (!unlocked) return;
+          this.selectedCareerIdx = idx;
+          this.openCareerScreen();
+        });
+        grid.appendChild(card);
+      });
+    }
+
+    const activeEv = CAREER_EVENTS[this.selectedCareerIdx] || CAREER_EVENTS[0];
+    const rivalNameEl = document.getElementById('career-rival-name');
+    const rivalQuoteEl = document.getElementById('career-rival-quote');
+    if (rivalNameEl) rivalNameEl.textContent = activeEv.rivalName;
+    if (rivalQuoteEl) rivalQuoteEl.textContent = `"${activeEv.rivalQuote}"`;
+
+    this.showScreen('career');
+  }
+
+  startCareerEvent(chapterIdx) {
+    const ev = CAREER_EVENTS[chapterIdx];
+    if (!ev || chapterIdx > this.career.unlockedChapter) return;
+    this.audio.init();
+    this.mode = 'career';
+    this.selectedCareerIdx = chapterIdx;
+    const track = TRACKS[ev.trackIdx] || TRACKS[0];
+    const baseCar = CARS[this.selectedCarIdx] || CARS[0];
+    const car = this.getConfiguredCar(baseCar);
+    this.syncCarSprites(baseCar);
+    const difficulty = DIFFICULTIES[ev.difficultyIdx] || DIFFICULTIES[1];
+
+    this.resultsShown = false;
+    this.engine.startRace(track, car, difficulty, this.gearboxMode, ev.laps, 'career');
+    this.engine.triggerBanner(`👑 CAP.${ev.chapter}: ${ev.rivalName}`, '#ffcc00', 2.0);
+    this.audio.startMusic(track.musicTrack);
+    this.showScreen('race');
+  }
+
   startChampionship() {
     this.championshipRound = 0;
     this.championshipPoints = { VOCÊ: 0 };
@@ -1587,8 +1756,84 @@ class TurboApexApp {
     const diff = this.engine.difficulty;
     const isElim = this.engine.raceType === 'elimination';
     const isDrift = this.engine.raceType === 'drift';
+    const isCareer = this.engine.raceType === 'career';
     const isSplit = this.engine.raceType === 'split' && !!this.engine.player2;
     const tel = p.telemetry || { maxKmh: 0, overtakes: 0, perfectShifts: 0, driftTime: 0, collisions: 0, pitStops: 0 };
+
+    if (isCareer) {
+      const ev = CAREER_EVENTS[this.selectedCareerIdx] || CAREER_EVENTS[0];
+      const passed = pos <= ev.targetPos;
+      let starsEarned = 0;
+      if (passed) {
+        starsEarned = 1;
+        if (pos <= Math.max(1, ev.targetPos - 1)) starsEarned = 2;
+        if (pos === 1 && (tel.collisions === 0 || ev.targetPos === 1)) starsEarned = 3;
+      }
+
+      const prevStars = this.career.stars[ev.id] || 0;
+      if (starsEarned > prevStars) this.career.stars[ev.id] = starsEarned;
+
+      const isFirstWin = passed && !this.career.claimedFirstWin[ev.id];
+      let unlockedLegend = false;
+      if (passed) {
+        this.career.claimedFirstWin[ev.id] = true;
+        if (this.selectedCareerIdx + 1 > this.career.unlockedChapter && this.selectedCareerIdx + 1 < CAREER_EVENTS.length) {
+          this.career.unlockedChapter = this.selectedCareerIdx + 1;
+        }
+        if (ev.unlockCarId && !this.garage.unlockedCars.includes(ev.unlockCarId)) {
+          this.garage.unlockedCars.push(ev.unlockCarId);
+          unlockedLegend = true;
+        }
+      }
+      this.saveCareer();
+
+      const baseCash = RACE_REWARDS[Math.min(pos - 1, RACE_REWARDS.length - 1)] || 300;
+      const careerBonus = isFirstWin ? ev.firstWinBonus : 0;
+      const earned = baseCash + careerBonus;
+      this.garage.credits += earned;
+      this.saveGarage();
+
+      const starIcons = [1, 2, 3].map((n) => (n <= starsEarned ? '★' : '☆')).join('');
+      document.getElementById('res-track-name').textContent = `CAPÍTULO ${ev.chapter} — ${ev.title} (${track.name})`;
+      document.getElementById('res-headline').textContent = passed
+        ? `👑 CAPÍTULO CONCLUÍDO! ${starIcons}`
+        : `❌ META NÃO ATINGIDA (${pos}º — PRECISA ${ev.targetLabel})`;
+      document.getElementById('res-stats').innerHTML = `
+        <div class="stat-pill"><span class="k">POSIÇÃO</span><span class="v">${pos}º / ${TOTAL_AI_CARS + 1}</span></div>
+        <div class="stat-pill"><span class="k">ESTRELAS</span><span class="v" style="color:#ffcc00">${starIcons}</span></div>
+        <div class="stat-pill"><span class="k">PRÊMIO</span><span class="v" style="color:#32ff7e">+${earned} CR</span></div>
+      `;
+
+      let telEl = document.getElementById('res-telemetry');
+      if (!telEl) {
+        telEl = document.createElement('div');
+        telEl.id = 'res-telemetry';
+        telEl.className = 'telemetry-strip';
+        document.getElementById('res-stats').insertAdjacentElement('afterend', telEl);
+      }
+      telEl.innerHTML = `
+        <span>👑 Patente: <b>${this.getCareerRankLabel()}</b></span>
+        <span>⭐ Total: <b>${this.getCareerTotalStars()}/18</b></span>
+        <span>🚀 Vel. Máx: <b>${tel.maxKmh} km/h</b></span>
+      `;
+      let rewardEl = document.getElementById('res-reward-detail');
+      if (!rewardEl) {
+        rewardEl = document.createElement('div');
+        rewardEl.id = 'res-reward-detail';
+        rewardEl.className = 'reward-banner';
+        telEl.insertAdjacentElement('afterend', rewardEl);
+      }
+      rewardEl.textContent = unlockedLegend
+        ? `🏆 LENDA DESBLOQUEADA: SOLARIS HYPER (354 KM/H) NA GARAGEM! • Saldo: ${this.garage.credits} CR`
+        : isFirstWin
+        ? `🎉 Bônus de 1ª Vitória: +${careerBonus} CR • Saldo: ${this.garage.credits} CR`
+        : `💰 Saldo da Garagem: ${this.garage.credits} CR`;
+
+      document.getElementById('res-standings-wrap').classList.add('hidden');
+      document.getElementById('btn-res-next').textContent = passed ? '👑 MAPA DA CARREIRA →' : '👑 VOLTAR À CARREIRA';
+      this.showScreen('results');
+      return;
+    }
 
     if (isSplit) {
       const p1Pos = this.engine.finishOrder.findIndex((e) => e.playerNum === 1) + 1;
@@ -1856,7 +2101,7 @@ class TurboApexApp {
       }
       if (this.accumulator > STEP * 4) this.accumulator = 0;
 
-      if (this.screen === 'title' || this.screen === 'garage' || this.screen === 'lan') {
+      if (this.screen === 'title' || this.screen === 'garage' || this.screen === 'lan' || this.screen === 'career') {
         this.renderer.renderGarageScene(this.screen === 'title');
       } else {
         const showHud = this.screen === 'race' || this.screen === 'pause' || this.screen === 'results';
