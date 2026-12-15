@@ -11,6 +11,8 @@ import {
   DEFAULT_SPEED_LIMIT_KMH,
   kmhToSpeed,
   DIFFICULTIES,
+  TIRE_COMPOUNDS,
+  TIRE_COMPOUND_ORDER,
 } from './config.js';
 import { buildTrack } from './track.js';
 
@@ -63,10 +65,16 @@ export class RaceEngine {
       bestLap: Infinity,
       totalTime: 0,
 
-      // Nitro
+      // Nitro + Skill-to-Nitro recharge bar (0..100 -> +1 Nitro!)
       nitroCharges: 3,
       nitroTimer: 0,
       nitroSpeedBonusKmh: 0,
+      nitroSkillCharge: 0,
+
+      // Tire Compound Strategy ('soft' | 'medium' | 'hard' | 'wet')
+      tireCompound: 'medium',
+      nextPitCompound: 'medium',
+      pitCompoundManuallySet: false,
 
       // Drift (3-tier charge + smooth counter-steer slip angle + Drift Challenge scoring)
       drifting: false,
@@ -180,7 +188,33 @@ export class RaceEngine {
     this.weatherType = 'clear'; // 'clear' | 'rain' | 'snow'
     this.weatherIntensity = 0; // 0..1
     this.tropicalRainAnnounced = false;
-    this.raceType = 'standard'; // 'standard' | 'elimination'
+    this.dynamicWeatherPlan = null;
+
+    // Yellow Flag (local caution after heavy incidents)
+    this.yellowFlagTimer = 0;
+    this.yellowFlagZ = 0;
+
+    // 16-Bit Race Engineer / Spotter Radio
+    this.spotter = {
+      text: '',
+      color: '#38bdf8',
+      timer: 0,
+      cooldown: 0,
+      lastKey: '',
+      sideCooldown: 0,
+      heatWarned: false,
+      wetWrongWarned: false,
+    };
+
+    // Time Attack Ghost Car (recording + playback)
+    this.ghostPlayback = null;
+    this.ghostCar = null;
+    this.ghostRecording = [];
+    this.ghostSampleTimer = 0;
+    this.bestGhostLap = null;
+    this.ghostDeltaSec = null;
+
+    this.raceType = 'standard'; // 'standard' | 'elimination' | 'drift' | 'split' | 'lan' | 'duel' | 'timeattack'
     this.activeRacers = TOTAL_AI_CARS + 1;
     this.lastEliminatedLap = 0;
     this.playerEliminated = false;
@@ -192,6 +226,7 @@ export class RaceEngine {
     this.resetState();
     this.raceType = raceType;
     const isDuel = raceType === 'duel';
+    const isTimeAttack = raceType === 'timeattack';
     const isLegend = !!(extraOpts && extraOpts.legendMode);
     const finalLaps = raceType === 'elimination' ? TOTAL_AI_CARS : (lapsOverride || trackConfig.laps);
     const effectiveTrack = { ...trackConfig, laps: finalLaps };
@@ -199,15 +234,41 @@ export class RaceEngine {
     this.carDef = carDef;
     this.difficulty = difficulty;
     this.gearboxMode = gearboxMode;
-    this.activeRacers = raceType === 'split' ? 6 : isDuel ? 2 : TOTAL_AI_CARS + 1;
+    this.activeRacers = isTimeAttack ? 1 : raceType === 'split' ? 6 : isDuel ? 2 : TOTAL_AI_CARS + 1;
     this.lastEliminatedLap = 0;
     this.playerEliminated = false;
     this.maxPlayerKmh = clamp(Math.round(carDef.maxKmh || DEFAULT_SPEED_LIMIT_KMH), MIN_SPEED_LIMIT_KMH, MAX_SPEED_LIMIT_KMH);
     this.maxPlayerSpeed = kmhToSpeed(this.maxPlayerKmh);
 
     this.player.nitroCharges = carDef.physics.nitroCharges;
+    const chosenCompound = (extraOpts && extraOpts.tireCompound && TIRE_COMPOUNDS[extraOpts.tireCompound]) ? extraOpts.tireCompound : 'medium';
+    this.player.tireCompound = chosenCompound;
+    this.player.nextPitCompound = chosenCompound;
     this.player.z = 0;
     this.player.x = raceType === 'split' ? -0.45 : 0;
+
+    // Setup Ghost Car playback if provided (Time Attack)
+    if (isTimeAttack) {
+      this.ghostRecording = [];
+      this.ghostSampleTimer = 0;
+      if (extraOpts && extraOpts.ghostData && Array.isArray(extraOpts.ghostData.samples) && extraOpts.ghostData.samples.length > 2) {
+        this.ghostPlayback = extraOpts.ghostData.samples;
+        this.ghostCar = {
+          id: 'ghost',
+          isGhost: true,
+          active: true,
+          carId: extraOpts.ghostData.carId || carDef.id,
+          z: 0,
+          offset: 0,
+          visualSteer: 0,
+          speed: 0,
+          braking: false,
+          drifting: false,
+          nitroTimer: 0,
+          name: 'FANTASMA',
+        };
+      }
+    }
 
     if (raceType === 'split') {
       this.carDef2 = carDef2 || carDef;
@@ -244,6 +305,22 @@ export class RaceEngine {
     } else {
       this.weatherType = 'clear';
       this.weatherIntensity = 0;
+      // Dynamic Weather on any dry multi-lap race (45% chance of passing rain shower mid-race!)
+      if (
+        effectiveTrack.laps >= 2 &&
+        raceType !== 'drift' &&
+        raceType !== 'timeattack' &&
+        (trackConfig.weather === 'dynamic_rain' || Math.random() < 0.45)
+      ) {
+        const startLap = effectiveTrack.laps >= 4 ? Math.max(2, Math.floor(effectiveTrack.laps * 0.5)) : 2;
+        this.dynamicWeatherPlan = {
+          startLap,
+          endLap: Math.min(effectiveTrack.laps, startLap + (effectiveTrack.laps >= 5 ? 1 : 0)),
+          warned: false,
+          announced: false,
+          cleared: false,
+        };
+      }
     }
 
     // Spawn AI rivals (paced fairly against player's car class & upgrades so races stay competitive!)
@@ -252,7 +329,7 @@ export class RaceEngine {
     // Gentle class scaling when player installs Garage upgrades (still keeps player upgrades clearly advantageous)
     const accelRatio = clamp((carDef.physics.accel || 4600) / 4800, 0.94, 1.18);
     const upgradeScale = 1 + (accelRatio - 1) * 0.32;
-    const aiCount = raceType === 'drift' ? 0 : isDuel ? 1 : raceType === 'split' || raceType === 'lan' ? 4 : TOTAL_AI_CARS;
+    const aiCount = raceType === 'drift' || isTimeAttack ? 0 : isDuel ? 1 : raceType === 'split' || raceType === 'lan' ? 4 : TOTAL_AI_CARS;
     const legendBoost = isLegend ? 1.035 : 1.0;
     for (let i = 0; i < aiCount; i++) {
       const driver = isDuel ? AI_DRIVERS[AI_DRIVERS.length - 1] : AI_DRIVERS[i];
@@ -436,6 +513,61 @@ export class RaceEngine {
       }
       seg.cars.push(rp);
     }
+
+    if (this.ghostCar && this.ghostCar.active) {
+      const seg = this.findSegment(this.ghostCar.z);
+      if (seg.cars.length === 0) {
+        this._dirtyCarSegments.push(seg);
+      }
+      seg.cars.push(this.ghostCar);
+    }
+  }
+
+  triggerSpotter(key, text, color = '#38bdf8', dur = 2.8, force = false) {
+    const sp = this.spotter;
+    if (!force && sp.cooldown > 0 && sp.lastKey === key) return;
+    if (!force && sp.timer > 0.6 && key === 'side') return;
+    sp.text = text;
+    sp.color = color;
+    sp.timer = dur;
+    sp.cooldown = 3.2;
+    sp.lastKey = key;
+  }
+
+  addNitroSkill(amount) {
+    const p = this.player;
+    if (!p || this.phase !== 'racing' || p.pitting) return;
+    if (p.nitroCharges >= 6) {
+      p.nitroSkillCharge = 100;
+      return;
+    }
+    p.nitroSkillCharge = Math.min(100, (p.nitroSkillCharge || 0) + amount);
+    if (p.nitroSkillCharge >= 100) {
+      p.nitroSkillCharge = 0;
+      p.nitroCharges = Math.min(6, p.nitroCharges + 1);
+      this.audio.playBoost(1.32);
+      this.triggerBanner('⚡ +1 NITRO POR HABILIDADE!', '#00e5ff', 1.3);
+      this.triggerSpotter('skill_nitro', 'NITRO EXTRA CARREGADO! MANDA VER!', '#00e5ff', 2.4, true);
+    }
+  }
+
+  cycleNextPitCompound() {
+    const p = this.player;
+    if (!p) return;
+    const idx = TIRE_COMPOUND_ORDER.indexOf(p.nextPitCompound || 'medium');
+    const nextId = TIRE_COMPOUND_ORDER[(idx + 1) % TIRE_COMPOUND_ORDER.length];
+    p.nextPitCompound = nextId;
+    p.pitCompoundManuallySet = true;
+    const c = TIRE_COMPOUNDS[nextId];
+    this.audio.playRefuelTick(0.65);
+    this.triggerSpotter('pit_comp', `PRÓXIMO BOX: PNEU ${c.short}`, c.color, 2.5, true);
+  }
+
+  triggerYellowFlag(zPos) {
+    if (this.raceType === 'drift' || this.raceType === 'timeattack') return;
+    this.yellowFlagTimer = 5.5;
+    this.yellowFlagZ = zPos;
+    this.triggerSpotter('yellow', '🟨 BANDEIRA AMARELA! CUIDADO NA PISTA!', '#facc15', 3.2, true);
   }
 
   update(dt, input, input2 = null) {
@@ -448,6 +580,10 @@ export class RaceEngine {
     if (p.hitCooldown > 0) p.hitCooldown = Math.max(0, p.hitCooldown - dt);
     if (this.shakeTimer > 0) this.shakeTimer = Math.max(0, this.shakeTimer - dt);
     if (this.hitFlash > 0) this.hitFlash = Math.max(0, this.hitFlash - dt);
+    if (this.yellowFlagTimer > 0) this.yellowFlagTimer = Math.max(0, this.yellowFlagTimer - dt);
+    if (this.spotter.timer > 0) this.spotter.timer = Math.max(0, this.spotter.timer - dt);
+    if (this.spotter.cooldown > 0) this.spotter.cooldown = Math.max(0, this.spotter.cooldown - dt);
+    if (this.spotter.sideCooldown > 0) this.spotter.sideCooldown = Math.max(0, this.spotter.sideCooldown - dt);
 
     // Countdown sequence
     if (this.phase === 'countdown') {
@@ -498,19 +634,31 @@ export class RaceEngine {
     const speedRatio = p.speed / phys.maxSpeed;
     p.inTunnel = !!playerSeg.isTunnel;
 
-    if (isRacing && this.track.config.weather === 'dynamic_rain') {
-      // Sunset Coast: tropical rain rolls in smoothly during Lap 2 and clears in Lap 3!
-      const shouldRain = p.lap === 2;
+    if (isRacing && this.dynamicWeatherPlan) {
+      const plan = this.dynamicWeatherPlan;
+      // Early Spotter radio warning near end of previous lap before rain hits!
+      if (!plan.warned && p.lap === plan.startLap - 1 && p.z > trackLen * 0.62) {
+        plan.warned = true;
+        this.triggerSpotter('rain_soon', '🌧️ CHUVA NA PRÓXIMA VOLTA! PREPARE PNEU CHUVA (T)', '#38bdf8', 4.2, true);
+      }
+      const shouldRain = p.lap >= plan.startLap && p.lap <= plan.endLap;
       if (shouldRain) {
         this.weatherType = 'rain';
-        this.weatherIntensity = Math.min(0.8, this.weatherIntensity + dt * 0.25);
-        if (!this.tropicalRainAnnounced) {
-          this.tropicalRainAnnounced = true;
-          this.triggerBanner('🌧️ CHUVA TROPICAL! PISTA MOLHADA', '#38bdf8', 2.0);
+        this.weatherIntensity = Math.min(0.85, this.weatherIntensity + dt * 0.22);
+        if (!plan.announced) {
+          plan.announced = true;
+          this.triggerBanner('🌧️ CHUVA NA PISTA! ADERÊNCIA REDUZIDA', '#38bdf8', 2.1);
+          this.triggerSpotter('rain_now', 'PISTA MOLHADA! TROQUE PARA PNEU CHUVA NOS BOXES', '#38bdf8', 3.6, true);
         }
-      } else {
-        this.weatherIntensity = Math.max(0, this.weatherIntensity - dt * 0.2);
-        if (this.weatherIntensity <= 0.01) this.weatherType = 'clear';
+      } else if (plan.announced) {
+        this.weatherIntensity = Math.max(0, this.weatherIntensity - dt * 0.18);
+        if (this.weatherIntensity <= 0.01) {
+          this.weatherType = 'clear';
+          if (!plan.cleared) {
+            plan.cleared = true;
+            this.triggerSpotter('rain_clear', '☀️ CHUVA PASSOU! PISTA SECANDO', '#facc15', 3.0, true);
+          }
+        }
       }
     }
 
@@ -533,17 +681,35 @@ export class RaceEngine {
     if (p.pitCooldown > 0) p.pitCooldown = Math.max(0, p.pitCooldown - dt);
     if (p.sectorDeltaTimer > 0) p.sectorDeltaTimer = Math.max(0, p.sectorDeltaTimer - dt);
 
+    // Active Tire Compound properties
+    const compound = TIRE_COMPOUNDS[p.tireCompound] || TIRE_COMPOUNDS.medium;
+
     // Live Motorsport Tire Temperature Simulation (64°C cold -> 80..106°C optimal -> >112°C overheated!)
     if (p1Active && !p.pitting) {
       const isWetCool = !p.inTunnel && (this.weatherType === 'rain' || this.weatherType === 'snow');
+      const dryWetOverheat = compound.isWet && !isWetCool ? 1.38 : 1.0;
       const heatInput =
-        (p.drifting ? 15.5 : 0) +
+        ((p.drifting ? 15.5 : 0) +
         (Math.abs(playerSeg.curve) > 1.8 && speedRatio > 0.55 ? Math.abs(playerSeg.curve) * 1.45 * speedRatio : 0) +
-        (p.braking && speedRatio > 0.4 ? 6.5 : 0) +
-        (p.offRoad ? 5.0 : 0);
+        (p.braking && speedRatio > 0.4 ? 6.5 * (phys.brakeHeatMult || 1.0) : 0) +
+        (p.offRoad ? 5.0 : 0)) * compound.heatMult * dryWetOverheat;
       const coolRate = (isWetCool ? 8.2 : 5.4) * (0.4 + speedRatio * 0.8);
       const ambient = isWetCool ? 56 : 68;
       p.tireTemp = clamp(p.tireTemp + (heatInput - coolRate * ((p.tireTemp - ambient) / 38)) * dt, 52, 128);
+
+      if (p.tireTemp > 114 && !this.spotter.heatWarned) {
+        this.spotter.heatWarned = true;
+        this.triggerSpotter('tire_hot', '🔥 PNEUS SUPERAQUECENDO! ALIVIE NAS CURVAS', '#ff3b6b', 3.0);
+      } else if (p.tireTemp < 102) {
+        this.spotter.heatWarned = false;
+      }
+
+      if (isWetCool && this.weatherIntensity > 0.45 && !compound.isWet && !this.spotter.wetWrongWarned) {
+        this.spotter.wetWrongWarned = true;
+        this.triggerSpotter('wet_wrong', '🌧️ PNEU SECO NA CHUVA! APERTE T E VÁ AOS BOXES', '#38bdf8', 3.4);
+      } else if (!isWetCool) {
+        this.spotter.wetWrongWarned = false;
+      }
     }
 
     // --- FUEL, TIRE WEAR & PIT-STOP (CLASSIC TOP GEAR) ---
@@ -601,6 +767,16 @@ export class RaceEngine {
           p.fuel = 100;
           p.tires = 100;
           p.tireTemp = 72; // Fresh warm-blanket tires out of the Pit Box!
+          // Swap to selected pit tire compound (auto-select WET if raining hard and player didn't override!)
+          const isWetNow = (this.weatherType === 'rain' || this.weatherType === 'snow') && this.weatherIntensity > 0.45;
+          if (!p.pitCompoundManuallySet && isWetNow) {
+            p.tireCompound = 'wet';
+            p.nextPitCompound = 'wet';
+          } else {
+            p.tireCompound = p.nextPitCompound || p.tireCompound || 'medium';
+          }
+          p.pitCompoundManuallySet = false;
+          const fittedComp = TIRE_COMPOUNDS[p.tireCompound] || TIRE_COMPOUNDS.medium;
           p.health = 100;
           p.tireBlown = false;
           p.lowTireWarned = false;
@@ -615,7 +791,8 @@ export class RaceEngine {
           p.gear = 1;
           this.audio.playBeep(true);
           p.telemetry.pitStops++;
-          this.triggerBanner('CARRO 100% PRONTO! VAI!!', '#32ff7e', 1.4);
+          this.triggerBanner(`PNEU ${fittedComp.short} 100%! VAI!!`, fittedComp.color, 1.5);
+          this.triggerSpotter('pit_done', `SAÍDA DOS BOXES COM PNEU ${fittedComp.short}!`, fittedComp.color, 2.5, true);
         }
       } else {
         p.pitJackLift *= DAMP_JACK;
@@ -629,26 +806,29 @@ export class RaceEngine {
           p.refuelTickTimer = 0;
           this.triggerBanner('PIT-STOP: EQUIPE EM AÇÃO!', '#32ff7e', 1.9);
         } else {
-          // Burn fuel & tires (disabled in Drift Challenge so player focuses 100% on chaining drifts!)
-          if (this.raceType !== 'drift') {
+          // Burn fuel & tires (disabled in Drift Challenge & Time Attack so player focuses 100% on pure pace!)
+          if (this.raceType !== 'drift' && this.raceType !== 'timeattack') {
             const burnBase = phys.fuelBurn || 1.0;
             const throttleFactor = input.up ? 0.65 + p.rpmNorm * 0.55 : 0.18;
             const nitroFactor = p.nitroTimer > 0 ? 1.8 : 1.0;
             p.fuel = Math.max(0, p.fuel - 1.52 * burnBase * throttleFactor * nitroFactor * dt);
 
-            // Tire wear: light on straights, faster in curves, heavy during Drift or Off-Road
+            // Tire wear: light on straights, faster in curves, heavy during Drift or Off-Road, scaled by Tire Compound!
             if (p.speed > 600 && !p.tireBlown) {
               const durability = phys.tireDurability || 1.0;
+              const isWetRoad = !p.inTunnel && (this.weatherType === 'rain' || this.weatherType === 'snow') && this.weatherIntensity > 0.3;
+              const wetOnDryPenalty = compound.isWet && !isWetRoad ? 1.45 : compound.isWet && isWetRoad ? 0.72 : 1.0;
               let wearRate = 0.42;
               if (Math.abs(playerSeg.curve) > 1.5 && speedRatio > 0.6) wearRate += 0.75;
               if (p.drifting) wearRate += 2.35;
               if (p.offRoad) wearRate += 3.1;
               if (p.tireTemp > 112) wearRate *= 1.38; // Overheated tires degrade faster!
-              p.tires = Math.max(0, p.tires - (wearRate / durability) * dt);
+              p.tires = Math.max(0, p.tires - ((wearRate * compound.wearMult * wetOnDryPenalty) / durability) * dt);
 
               if (p.tires <= 30 && p.tires > 0 && !p.lowTireWarned) {
                 p.lowTireWarned = true;
                 this.triggerBanner('PNEUS GASTOS! TROQUE NO PIT >>', '#ff9900', 1.8);
+                this.triggerSpotter('low_tire', '🛞 PNEUS A 30%! PLANEJE ENTRADA NOS BOXES', '#ff9900', 3.2);
               } else if (p.tires <= 0 && !p.tireBlown) {
                 p.tireBlown = true;
                 p.drifting = false;
@@ -699,6 +879,7 @@ export class RaceEngine {
           if (isPerfect) {
             p.shiftBoostTimer = shiftBoostDur;
             p.telemetry.perfectShifts++;
+            this.addNitroSkill(22);
             this.triggerBanner('TROCA PERFEITA!', '#32ff7e', 0.7);
           }
           this.audio.playGearShift(isPerfect);
@@ -723,9 +904,10 @@ export class RaceEngine {
       }
     }
 
-    // Compute current gear's speed cap and real engine RPM
-    const gearMaxSpeed = this.maxPlayerSpeed * GEAR_RATIOS[p.gear - 1];
-    const prevGearTop = p.gear === 1 ? 0 : this.maxPlayerSpeed * GEAR_RATIOS[p.gear - 2] * 0.62;
+    // Compute current gear's speed cap and real engine RPM (scaled by Garage Gear Ratio tuning!)
+    const gScale = phys.gearRatioScale || 1.0;
+    const gearMaxSpeed = this.maxPlayerSpeed * Math.min(1.04, GEAR_RATIOS[p.gear - 1] * (p.gear === MAX_GEARS ? 1.0 : gScale));
+    const prevGearTop = p.gear === 1 ? 0 : this.maxPlayerSpeed * GEAR_RATIOS[p.gear - 2] * gScale * 0.62;
     const gearSpan = Math.max(1, gearMaxSpeed - prevGearTop);
     const speedInGear = clamp((p.speed - prevGearTop) / gearSpan, 0, 1.06);
     const targetRpm = IDLE_RPM + speedInGear * (REDLINE_RPM - IDLE_RPM);
@@ -755,6 +937,7 @@ export class RaceEngine {
     if (inDraft && draftCar) {
       p.draftTargetId = draftCar.id;
       p.slipstream = Math.min(1, p.slipstream + dt * 1.25);
+      if (p.slipstream > 0.35) this.addNitroSkill(10 * dt);
       if (!p.slipstreamActive && p.slipstream > 0.45) {
         p.slipstreamActive = true;
         this.triggerBanner('VÁCUO! SAIA P/ ESTILINGUE', '#38bdf8', 0.95);
@@ -763,6 +946,7 @@ export class RaceEngine {
       // Pull-out Slingshot: leaving a strong draft (>= 0.58) launches a 1.35s carryover Slingshot Boost!
       if (p.slipstream >= 0.58 && p.slingshotTimer <= 0 && isRacing && !p.offRoad && !p.pitting && input.up) {
         p.slingshotTimer = 1.35;
+        this.addNitroSkill(18);
         this.audio.playBoost(1.22);
         this.triggerBanner('⚡ ESTILINGUE!!', '#00e5ff', 1.0);
       }
@@ -833,6 +1017,7 @@ export class RaceEngine {
         if (dz < -40 && dz > -150 && latDist >= 0.38 && latDist <= 0.78 && p.speed > ai.speed + 550) {
           p.nearMissCooldown = 1.6;
           p.slingshotTimer = Math.max(p.slingshotTimer, 0.55);
+          this.addNitroSkill(26);
           this.audio.playRefuelTick(0.9);
           this.triggerBanner('🔥 PASSAGEM RASA!', '#32ff7e', 0.85);
           break;
@@ -913,10 +1098,10 @@ export class RaceEngine {
       currentMaxSpeed = Math.min(currentMaxSpeed, phys.maxSpeed * capMult);
     }
 
-    // Aerodynamic drag (grows with v^2, cut by Slipstream & Slingshot!) & hill slope gravity
+    // Aerodynamic drag (grows with v^2, cut by Slipstream & Slingshot, tuned by Garage Downforce!) & hill slope gravity
     const speedFrac = clamp(p.speed / Math.max(1, this.maxPlayerSpeed), 0, 1.1);
     const activeDraft = Math.max(p.slipstream, p.slingshotTimer > 0 ? 0.9 : 0);
-    const aeroDrag = phys.accel * 0.42 * speedFrac * speedFrac * (1 - activeDraft * 0.48);
+    const aeroDrag = phys.accel * 0.42 * (phys.aeroDragMult || 1.0) * speedFrac * speedFrac * (1 - activeDraft * 0.48);
     const slope = clamp((playerSeg.p2.world.y - playerSeg.p1.world.y) / SEGMENT_LENGTH, -0.35, 0.35);
     const slopeAccel = -slope * 1350;
 
@@ -996,6 +1181,7 @@ export class RaceEngine {
 
           p.driftBoostTimer = boostDurations[p.driftTier];
           p.driftBoostPower = boostMults[p.driftTier];
+          this.addNitroSkill([0, 12, 22, 35][p.driftTier]);
           this.audio.playBoost(pitches[p.driftTier]);
           if (this.raceType !== 'drift') {
             this.triggerBanner(labels[p.driftTier], colors[p.driftTier], 1.05);
@@ -1027,6 +1213,7 @@ export class RaceEngine {
 
     if (p.drifting) {
       p.telemetry.driftTime += dt;
+      if (isRacing && !p.offRoad) this.addNitroSkill(13 * dt);
       // Steer INTO drift = tighter apex & faster charge; Counter-steer = wider controlled arc!
       const intoCorner = rawSteer === p.driftDir;
       const counterSteer = rawSteer === -p.driftDir;
@@ -1146,13 +1333,13 @@ export class RaceEngine {
       p.bumpVelX = 0;
     }
 
-    // Centrifugal force: accounts for Tire Temperature grip window + Weight Transfer under full throttle!
-    const gripMult = phys.gripMult || 1;
+    // Centrifugal force: accounts for Tire Compound, Tire Temperature grip window & Weight Transfer!
+    const gripMult = (phys.gripMult || 1) * (compound.gripMult || 1);
     const tireTempGrip = p.tireTemp >= 80 && p.tireTemp <= 106 ? 0.94 : p.tireTemp > 112 ? 1.12 : p.tireTemp < 72 ? 1.07 : 1.0;
     const throttleUndersteer = input.up && !p.braking && Math.abs(playerSeg.curve) > 2.6 && speedRatio > 0.72 ? 1.06 : 1.0;
     const tireSlipMult = p.tireBlown ? 1.65 : p.tires < 30 ? 1.28 : 1.0;
     const isSlippery = this.weatherType === 'rain' || this.weatherType === 'snow';
-    const weatherSlipMult = p.inTunnel || !isSlippery ? 1.0 : 1 + this.weatherIntensity * 0.22;
+    const weatherSlipMult = p.inTunnel || !isSlippery ? 1.0 : 1 + this.weatherIntensity * 0.24 * (compound.wetPenalty ?? 1.0);
     const insideCurbBite = p.onCurb && Math.sign(p.x) === Math.sign(playerSeg.curve) ? 0.92 : 1.0;
     const oilCentrifugal = p.oilSlipTimer > 0 ? 1.26 : 1.0;
     // Subtle aerodynamic downforce stabilizes high-speed sweeping corners without feeling rail-locked
@@ -1260,7 +1447,36 @@ export class RaceEngine {
       p.lastSector = 0;
       p.sectorStartTime = 0;
       if (isRacing && prevZ > this.track.trackLength * 0.5) {
-        if (p.lapTime < p.bestLap) p.bestLap = p.lapTime;
+        if (p.lapTime < p.bestLap) {
+          p.bestLap = p.lapTime;
+          // Save new personal-best Ghost Car lap immediately for next lap & persistence!
+          if (this.raceType === 'timeattack' && this.ghostRecording.length > 5) {
+            const snap = this.ghostRecording.slice();
+            this.bestGhostLap = { time: p.lapTime, carId: this.carDef.id, samples: snap };
+            this.ghostPlayback = snap;
+            if (!this.ghostCar) {
+              this.ghostCar = {
+                id: 'ghost',
+                isGhost: true,
+                active: true,
+                carId: this.carDef.id,
+                z: 0,
+                offset: 0,
+                visualSteer: 0,
+                speed: 0,
+                braking: false,
+                drifting: false,
+                nitroTimer: 0,
+                name: 'FANTASMA',
+              };
+            }
+            this.triggerSpotter('ghost_pb', '👻 NOVO RECORDE! FANTASMA ATUALIZADO!', '#00e5ff', 3.0, true);
+          }
+        }
+        if (this.raceType === 'timeattack') {
+          this.ghostRecording = [];
+          this.ghostSampleTimer = 0;
+        }
         if (p.lap >= this.track.config.laps) {
           // Bank any active drift points on crossing the finish line!
           if (this.raceType === 'drift' && p.driftPending > 0 && !p.offRoad) {
@@ -1318,10 +1534,77 @@ export class RaceEngine {
       }
     }
 
+    // --- TIME ATTACK GHOST CAR: RECORD & INTERPOLATE PLAYBACK ---
+    if (p1Active && this.raceType === 'timeattack') {
+      this.ghostSampleTimer += dt;
+      if (this.ghostSampleTimer >= 0.10 && this.ghostRecording.length < 1800) {
+        this.ghostSampleTimer = 0;
+        this.ghostRecording.push([
+          Math.round(p.lapTime * 100) / 100,
+          Math.round(visualPlayerZ),
+          Math.round(p.x * 100) / 100,
+          p.visualSteer || 0,
+        ]);
+      }
+      if (this.ghostPlayback && this.ghostCar && this.ghostPlayback.length > 1) {
+        const samples = this.ghostPlayback;
+        const tNow = p.lapTime;
+        // Find surrounding sample pair
+        let lo = 0;
+        let hi = samples.length - 1;
+        if (tNow >= samples[hi][0]) {
+          lo = hi;
+        } else {
+          while (lo + 1 < hi) {
+            const mid = (lo + hi) >> 1;
+            if (samples[mid][0] <= tNow) lo = mid;
+            else hi = mid;
+          }
+        }
+        const s0 = samples[lo];
+        const s1 = samples[Math.min(lo + 1, samples.length - 1)];
+        const span = Math.max(0.001, s1[0] - s0[0]);
+        const frac = clamp((tNow - s0[0]) / span, 0, 1);
+        let dzG = s1[1] - s0[1];
+        if (dzG < -trackLen / 2) dzG += trackLen;
+        if (dzG > trackLen / 2) dzG -= trackLen;
+        this.ghostCar.z = (s0[1] + dzG * frac + trackLen) % trackLen;
+        this.ghostCar.offset = s0[2] + (s1[2] - s0[2]) * frac;
+        this.ghostCar.visualSteer = s0[3];
+        this.ghostCar.active = true;
+
+        // Live time delta vs Ghost Car (negative = player ahead!)
+        let relZ = visualPlayerZ - this.ghostCar.z;
+        if (relZ < -trackLen / 2) relZ += trackLen;
+        if (relZ > trackLen / 2) relZ -= trackLen;
+        this.ghostDeltaSec = -(relZ / Math.max(2500, p.speed));
+      }
+    }
+
     // --- UPDATE 12 AI CARS & AI-VS-AI COLLISIONS ---
     this.updateAI(dt, isRacing);
     this.resolveAICollisions();
     this.assignCarsToSegments();
+
+    // --- SPOTTER RADIO: CAR ALONGSIDE WARNING ("CARRO NA ESQUERDA / DIREITA!") ---
+    if (p1Active && !p.pitting && this.spotter.sideCooldown <= 0 && this.aiCars.length > 0) {
+      for (let i = 0; i < this.aiCars.length; i++) {
+        const ai = this.aiCars[i];
+        if (ai.eliminated || ai.pitting) continue;
+        let dzS = ai.z - visualPlayerZ;
+        if (dzS < -trackLen / 2) dzS += trackLen;
+        if (dzS > trackLen / 2) dzS -= trackLen;
+        if (Math.abs(dzS) < 230 && Math.abs(ai.offset - p.x) < 0.85) {
+          this.spotter.sideCooldown = 4.6;
+          if (ai.offset < p.x) {
+            this.triggerSpotter('side', '◀ CARRO NA ESQUERDA! MANTENHA A LINHA', '#facc15', 2.0);
+          } else {
+            this.triggerSpotter('side', '▶ CARRO NA DIREITA! MANTENHA A LINHA', '#facc15', 2.0);
+          }
+          break;
+        }
+      }
+    }
 
     // --- PLAYER-VS-AI COLLISIONS (MTV separation, momentum transfer & lateral impulse) ---
     if (isRacing) {
@@ -1407,7 +1690,10 @@ export class RaceEngine {
               p.slipstream = 0;
               p.slipstreamActive = false;
               p.telemetry.collisions++;
-              // Only very heavy impacts leak a dynamic oil slick onto the asphalt
+              // Only very heavy impacts leak a dynamic oil slick onto the asphalt & trigger Yellow Flag!
+              if (severity > 0.62) {
+                this.triggerYellowFlag(playerCarZ);
+              }
               if (severity > 0.68) {
                 const crashSeg = this.findSegment(playerCarZ);
                 this.spawnOilSlick(crashSeg.index - 2, (p.x + ai.offset) * 0.5, true);

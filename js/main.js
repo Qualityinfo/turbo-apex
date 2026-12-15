@@ -21,6 +21,8 @@ import {
   CAREER_SPONSORS,
   CAREER_PERKS,
   CAREER_NEWS,
+  TIRE_COMPOUNDS,
+  DEFAULT_TUNING,
   getUpgradedCar,
 } from './config.js';
 import { buildSpriteBank, createCarSprite, createSideCarSprite, createPlayerCarSpriteSet, createDriverPortrait } from './sprites.js';
@@ -32,6 +34,7 @@ import { LanClient } from './lan.js';
 const STORAGE_KEY = 'turbo_apex_16_records_v1';
 const GARAGE_STORAGE_KEY = 'turbo_apex_16_garage_v1';
 const CAREER_STORAGE_KEY = 'turbo_apex_16_career_v1';
+const GHOST_STORAGE_KEY = 'turbo_apex_16_ghosts_v1';
 
 // Capture beforeinstallprompt immediately at script load so it is NEVER missed before DOMContentLoaded!
 let earlyInstallPrompt = null;
@@ -58,12 +61,14 @@ class TurboApexApp {
     this.selectedDifficultyIdx = 1; // 0: Fácil, 1: Médio, 2: Difícil
     this.selectedLaps = 3; // 1, 2, 3, 5, 7
     this.gearboxMode = 'auto'; // 'auto' | 'manual'
+    this.selectedTireCompound = 'medium'; // 'soft' | 'medium' | 'hard' | 'wet'
     this.selectedCarIdx = 0;
     this.selectedCar2Idx = 1;
     this.selectedTrackIdx = 0;
     this.championshipRound = 0;
     this.championshipPoints = {};
     this.records = this.loadRecords();
+    this.ghosts = this.loadGhosts();
     this.garage = this.loadGarage();
     this.career = this.loadCareer();
     this.selectedCareerIdx = Math.min(this.career.unlockedChapter, CAREER_EVENTS.length - 1);
@@ -147,6 +152,29 @@ class TurboApexApp {
     } catch {
       return {};
     }
+  }
+
+  loadGhosts() {
+    try {
+      return JSON.parse(localStorage.getItem(GHOST_STORAGE_KEY) || '{}');
+    } catch {
+      return {};
+    }
+  }
+
+  saveGhost(trackId, ghostLap) {
+    if (!trackId || !ghostLap || !Array.isArray(ghostLap.samples) || ghostLap.samples.length < 4) return false;
+    const prev = this.ghosts[trackId];
+    if (!prev || ghostLap.time < prev.time) {
+      this.ghosts[trackId] = ghostLap;
+      try {
+        localStorage.setItem(GHOST_STORAGE_KEY, JSON.stringify(this.ghosts));
+      } catch {
+        // ignore quota errors
+      }
+      return true;
+    }
+    return false;
   }
 
   loadCareer() {
@@ -245,6 +273,7 @@ class TurboApexApp {
           activePaints: { ...defaultActivePaints, ...(saved.activePaints || {}) },
           ownedPaints,
           unlockedCars: unlocked,
+          tuning: saved.tuning || {},
         };
       }
     } catch {
@@ -257,7 +286,16 @@ class TurboApexApp {
       activePaints: defaultActivePaints,
       ownedPaints: ['stock'],
       unlockedCars: defaultUnlocked,
+      tuning: {},
     };
+  }
+
+  getCarTuning(carId) {
+    if (!this.garage.tuning) this.garage.tuning = {};
+    if (!this.garage.tuning[carId]) {
+      this.garage.tuning[carId] = { ...DEFAULT_TUNING };
+    }
+    return this.garage.tuning[carId];
   }
 
   getConfiguredCar(car) {
@@ -265,7 +303,8 @@ class TurboApexApp {
       car,
       this.garage.upgrades[car.id] || {},
       this.garage.components[car.id] || {},
-      this.garage.activePaints[car.id] || 'stock'
+      this.garage.activePaints[car.id] || 'stock',
+      this.getCarTuning(car.id)
     );
   }
 
@@ -574,6 +613,77 @@ class TurboApexApp {
         grid.appendChild(card);
       }
       contentEl.appendChild(grid);
+      return;
+    }
+
+    // TAB 5: SETUP / TUNING FINO (Relação de Marchas, Asa / Downforce, Pressão de Freio)
+    if (this.garageTab === 'tuning') {
+      const tuning = this.getCarTuning(rawCar.id);
+      const stack = document.createElement('div');
+      stack.className = 'tuning-stack';
+
+      const sliders = [
+        {
+          key: 'gearRatio',
+          title: '⚙️ RELAÇÃO DE MARCHAS',
+          left: 'CURTA (+Arrancada)',
+          right: 'LONGA (+Vel. Final)',
+          fmt: (v) => (v === 0 ? 'NEUTRO' : v < 0 ? `CURTA ${v}` : `LONGA +${v}`),
+        },
+        {
+          key: 'downforce',
+          title: '🪽 ASA / DOWNFORCE',
+          left: 'RETA (-Arrasto)',
+          right: 'CURVA (+Aderência)',
+          fmt: (v) => (v === 0 ? 'EQUILIBRADO' : v < 0 ? `BAIXO ${v}` : `ALTO +${v}`),
+        },
+        {
+          key: 'brakeBias',
+          title: '🛑 PRESSÃO DE FREIO',
+          left: 'SUAVE (-Calor)',
+          right: 'FORTE (+Frenagem)',
+          fmt: (v) => (v === 0 ? 'PADRÃO' : v < 0 ? `SUAVE ${v}` : `FORTE +${v}`),
+        },
+      ];
+
+      for (const s of sliders) {
+        const val = Number(tuning[s.key]) || 0;
+        const card = document.createElement('div');
+        card.className = 'tuning-card';
+        card.innerHTML = `
+          <div class="tuning-head">
+            <span>${s.title}</span>
+            <span class="tuning-val">${s.fmt(val)}</span>
+          </div>
+          <input type="range" class="tuning-slider" min="-5" max="5" step="1" value="${val}" />
+          <div class="tuning-ends">
+            <span>${s.left}</span>
+            <span>${s.right}</span>
+          </div>
+        `;
+        const input = card.querySelector('input');
+        const valEl = card.querySelector('.tuning-val');
+        input.addEventListener('input', () => {
+          const nv = Number(input.value) || 0;
+          tuning[s.key] = nv;
+          valEl.textContent = s.fmt(nv);
+          this.saveGarage();
+          this.renderGarage();
+        });
+        stack.appendChild(card);
+      }
+
+      const resetBtn = document.createElement('button');
+      resetBtn.className = 'garage-mini-btn select-btn';
+      resetBtn.style.alignSelf = 'flex-end';
+      resetBtn.textContent = '↺ RESETAR SETUP DE FÁBRICA';
+      resetBtn.addEventListener('click', () => {
+        this.garage.tuning[rawCar.id] = { ...DEFAULT_TUNING };
+        this.saveGarage();
+        this.renderGarage();
+      });
+      stack.appendChild(resetBtn);
+      contentEl.appendChild(stack);
     }
   }
 
@@ -785,6 +895,22 @@ class TurboApexApp {
       this.openPreRaceScreen();
     });
 
+    document.getElementById('btn-mode-timeattack')?.addEventListener('click', () => {
+      this.audio.init();
+      this.mode = 'timeattack';
+      this.openPreRaceScreen();
+    });
+
+    document.querySelectorAll('#compound-buttons .diff-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const comp = btn.dataset.compound;
+        if (!TIRE_COMPOUNDS[comp]) return;
+        this.selectedTireCompound = comp;
+        document.querySelectorAll('#compound-buttons .diff-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+      });
+    });
+
     document.getElementById('btn-mode-lan')?.addEventListener('click', () => {
       this.audio.init();
       this.mode = 'lan';
@@ -956,6 +1082,9 @@ class TurboApexApp {
 
       if ((e.code === 'KeyP' || e.code === 'Escape') && (this.screen === 'race' || this.screen === 'pause')) {
         this.togglePause();
+      }
+      if (e.code === 'KeyT' && !e.repeat && this.screen === 'race') {
+        this.engine.cycleNextPitCompound();
       }
       if (e.code === 'KeyM') {
         document.getElementById('btn-audio').click();
@@ -1351,10 +1480,13 @@ class TurboApexApp {
     const isElim = this.mode === 'elimination';
     const isDrift = this.mode === 'drift';
     const isSplit = this.mode === 'split';
+    const isTA = this.mode === 'timeattack';
     const rawCar = CARS[this.selectedCarIdx] || CARS[0];
 
     document.getElementById('prerace-mode-tag').textContent = isChamp
       ? `MODO CAMPEONATO (${TRACKS.length} PISTAS)`
+      : isTA
+      ? '👻 MODO CONTRA-RELÓGIO (CARRO FANTASMA)'
       : isSplit
       ? '👥 MULTIPLAYER LOCAL 2P (TELA DIVIDIDA)'
       : isElim
@@ -1364,6 +1496,8 @@ class TurboApexApp {
       : 'CORRIDA RÁPIDA';
     document.getElementById('prerace-title').textContent = isChamp
       ? 'ESCOLHA A DIFICULDADE E AS VOLTAS'
+      : isTA
+      ? 'ESCOLHA A PISTA — DESAFIE SEU CARRO FANTASMA!'
       : isSplit
       ? 'ESCOLHA A PISTA E O CARRO DO JOGADOR 2'
       : isElim
@@ -1374,6 +1508,8 @@ class TurboApexApp {
     document.getElementById('prerace-car-chip').textContent = `${isSplit ? 'P1: ' : ''}${rawCar.name} • ${rawCar.maxKmh} KM/H`;
     document.getElementById('btn-track-start').textContent = isChamp
       ? '🏆 INICIAR CAMPEONATO!'
+      : isTA
+      ? '👻 INICIAR CONTRA-RELÓGIO!'
       : isSplit
       ? '👥 LARGAR 2P!'
       : isElim
@@ -1381,6 +1517,9 @@ class TurboApexApp {
       : isDrift
       ? '💨 INICIAR DRIFT!'
       : '🏁 LARGAR!';
+
+    const compGroup = document.getElementById('compound-group');
+    if (compGroup) compGroup.style.display = isDrift ? 'none' : 'flex';
 
     // Show 2P setup bar only in Split-Screen mode
     const splitBar = document.getElementById('split-setup-bar');
@@ -1978,9 +2117,15 @@ class TurboApexApp {
         ? 'drift'
         : this.mode === 'split'
         ? 'split'
+        : this.mode === 'timeattack'
+        ? 'timeattack'
         : 'standard';
+    const extraOpts = {
+      tireCompound: this.selectedTireCompound || 'medium',
+      ghostData: raceType === 'timeattack' ? (this.ghosts[track.id] || null) : null,
+    };
     this.resultsShown = false;
-    this.engine.startRace(track, car, difficulty, this.gearboxMode, this.selectedLaps, raceType, car2);
+    this.engine.startRace(track, car, difficulty, this.gearboxMode, this.selectedLaps, raceType, car2, extraOpts);
     this.audio.startMusic(track.musicTrack);
     this.showScreen('race');
   }
@@ -2249,6 +2394,9 @@ class TurboApexApp {
     const p = this.engine.player;
     const track = this.engine.track.config;
     this.saveRecord(track.id, p.bestLap);
+    if (this.engine.raceType === 'timeattack' && this.engine.bestGhostLap) {
+      this.saveGhost(track.id, this.engine.bestGhostLap);
+    }
 
     const pos = this.engine.playerEliminated
       ? this.engine.activeRacers

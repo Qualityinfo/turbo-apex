@@ -10,6 +10,7 @@ import {
   DRAW_DISTANCE,
   LANES,
   TOTAL_AI_CARS,
+  TIRE_COMPOUNDS,
 } from './config.js';
 
 const OIL_SHEEN_COLS = ['#7e22ce', '#0891b2', '#10b981'];
@@ -427,7 +428,7 @@ export class GameRenderer {
         seg.cars.sort((a, b) => b.z - a.z);
       }
       for (const car of seg.cars) {
-        const spriteSet = car.isRemote
+        const spriteSet = (car.isRemote || car.isGhost)
           ? (this.sprites.playerCars[car.carId] || this.sprites.aiCars[0])
           : this.sprites.aiCars[car.id % this.sprites.aiCars.length];
         const mode = car.nitroTimer > 0 ? 'nitro' : car.braking ? 'brake' : 'normal';
@@ -441,30 +442,38 @@ export class GameRenderer {
         const destW = img.width * scale * ROAD_WIDTH * 1.125;
         const destH = img.height * scale * ROAD_WIDTH * 1.125;
 
-        // Grounded contact shadow under nearby AI / Remote LAN cars so they sit firmly on the asphalt
+        // Grounded contact shadow (or holographic cyan aura for Time Attack Ghost Car!)
         const minShadowW = this.isMobile ? 30 : 18;
         if (destW > minShadowW && destW < 420 && sy < seg.clip) {
-          ctx.fillStyle = 'rgba(0, 0, 0, 0.30)';
+          ctx.fillStyle = car.isGhost ? 'rgba(0, 229, 255, 0.28)' : 'rgba(0, 0, 0, 0.30)';
           ctx.beginPath();
           ctx.ellipse(spriteX, sy - Math.max(1, destH * 0.03), destW * 0.42, Math.max(1.5, destH * 0.07), 0, 0, Math.PI * 2);
           ctx.fill();
         }
 
-        this.drawClippedSprite(ctx, img, spriteX - destW / 2, sy - destH, destW, destH, seg.clip);
+        if (car.isGhost) {
+          ctx.save();
+          ctx.globalAlpha = 0.46 + Math.sin(this.now * 0.008) * 0.08;
+          this.drawClippedSprite(ctx, img, spriteX - destW / 2, sy - destH, destW, destH, seg.clip);
+          ctx.restore();
+        } else {
+          this.drawClippedSprite(ctx, img, spriteX - destW / 2, sy - destH, destW, destH, seg.clip);
+        }
 
-        // Floating 16-bit LAN Player Name Tag above remote friends' cars!
-        if (car.isRemote && destW > 14 && destW < 360 && sy - destH > 8 && sy < seg.clip) {
+        // Floating 16-bit Name Tag above remote LAN friends OR Time Attack Ghost Car!
+        if ((car.isRemote || car.isGhost) && destW > 14 && destW < 360 && sy - destH > 8 && sy < seg.clip) {
           const tagY = Math.round(sy - destH - 6);
+          const tagLabel = car.isGhost ? '👻 FANTASMA' : (car.name || 'LAN');
           ctx.font = 'bold 9px monospace';
           ctx.textAlign = 'center';
-          const tw = Math.max(34, (car.name || 'LAN').length * 6 + 8);
+          const tw = Math.max(38, tagLabel.length * 6 + 8);
           ctx.fillStyle = 'rgba(6, 18, 36, 0.84)';
           ctx.fillRect(Math.round(spriteX - tw / 2), tagY - 10, tw, 12);
-          ctx.strokeStyle = '#00e5ff';
+          ctx.strokeStyle = car.isGhost ? '#38bdf8' : '#00e5ff';
           ctx.lineWidth = 1;
           ctx.strokeRect(Math.round(spriteX - tw / 2), tagY - 10, tw, 12);
-          ctx.fillStyle = '#00e5ff';
-          ctx.fillText(car.name || 'LAN', Math.round(spriteX), tagY - 1);
+          ctx.fillStyle = car.isGhost ? '#a8f4ff' : '#00e5ff';
+          ctx.fillText(tagLabel, Math.round(spriteX), tagY - 1);
           ctx.textAlign = 'left';
         }
 
@@ -1664,20 +1673,31 @@ export class GameRenderer {
       ctx.strokeStyle = lowFuelBlink ? '#ff3b6b' : '#334155';
       ctx.strokeRect(fx, 86, fw, 9);
 
-      // Tire wear gauge bar + Live Tire Temperature (°C)
+      // Tire wear gauge bar + Compound Badge + Live Tire Temperature (°C)
       const tirePct = Math.max(0, Math.min(100, p.tires));
       const lowTireBlink = tirePct <= 30 && Math.floor(this.now / 220) % 2 === 0;
+      const compDef = TIRE_COMPOUNDS[p.tireCompound] || TIRE_COMPOUNDS.medium;
+      const nextCompDef = TIRE_COMPOUNDS[p.nextPitCompound] || compDef;
       ctx.font = 'bold 9px monospace';
       ctx.fillStyle = p.pitting ? '#32ff7e' : lowTireBlink ? '#ff3b6b' : '#cbd5e1';
       ctx.fillText(p.tireBlown ? 'FUROU!' : 'PNEU:', 18, 109);
 
+      // Mini Tire Compound Pill (M/E/D/C)
+      ctx.fillStyle = compDef.color;
+      ctx.fillRect(46, 101, 10, 9);
+      ctx.font = 'bold 8px monospace';
+      ctx.fillStyle = '#090d16';
+      ctx.fillText(compDef.badge, 48, 108);
+
+      const tBarX = fx + 4;
+      const tBarW = fw - 34;
       ctx.fillStyle = '#17203b';
-      ctx.fillRect(fx, 101, fw - 30, 9);
-      const tireColor = p.pitting ? '#32ff7e' : tirePct <= 30 ? '#ff3b6b' : tirePct <= 55 ? '#ffcc00' : '#38bdf8';
+      ctx.fillRect(tBarX, 101, tBarW, 9);
+      const tireColor = p.pitting ? '#32ff7e' : tirePct <= 30 ? '#ff3b6b' : tirePct <= 55 ? '#ffcc00' : compDef.color;
       ctx.fillStyle = tireColor;
-      ctx.fillRect(fx, 101, Math.round(((fw - 30) * tirePct) / 100), 9);
+      ctx.fillRect(tBarX, 101, Math.round((tBarW * tirePct) / 100), 9);
       ctx.strokeStyle = lowTireBlink ? '#ff3b6b' : '#334155';
-      ctx.strokeRect(fx, 101, fw - 30, 9);
+      ctx.strokeRect(tBarX, 101, tBarW, 9);
 
       const tTemp = Math.round(p.tireTemp || 68);
       const tempCol = tTemp > 112 ? '#ff3b6b' : tTemp >= 80 && tTemp <= 106 ? '#32ff7e' : '#38bdf8';
@@ -1685,8 +1705,30 @@ export class GameRenderer {
       ctx.fillStyle = tempCol;
       ctx.fillText(`${tTemp}°C`, fx + fw - 26, 109);
 
-      // Live F1/GT Sector Split Delta Toast (S1 / S2)
-      if (p.sectorDeltaTimer > 0 && p.sectorDeltaText) {
+      // Next Pit Compound indicator if queued via T key
+      if (nextCompDef.id !== compDef.id) {
+        ctx.fillStyle = 'rgba(8, 12, 26, 0.88)';
+        ctx.fillRect(10, 140, 134, 15);
+        ctx.strokeStyle = nextCompDef.color;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(10, 140, 134, 15);
+        ctx.font = 'bold 8px monospace';
+        ctx.fillStyle = nextCompDef.color;
+        ctx.fillText(`BOX (T): PNEU ${nextCompDef.short}`, 15, 150);
+      } else if (engine.raceType === 'timeattack' && engine.ghostDeltaSec !== null) {
+        // Time Attack Live Delta vs Ghost Car
+        const d = engine.ghostDeltaSec;
+        const ahead = d <= 0;
+        ctx.fillStyle = 'rgba(8, 12, 26, 0.88)';
+        ctx.fillRect(10, 140, 128, 17);
+        ctx.strokeStyle = ahead ? '#32ff7e' : '#ff3b6b';
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(10, 140, 128, 17);
+        ctx.font = 'bold 9px monospace';
+        ctx.fillStyle = ahead ? '#32ff7e' : '#ff3b6b';
+        ctx.fillText(`👻 ${ahead ? '' : '+'}${d.toFixed(2)}s`, 16, 152);
+      } else if (p.sectorDeltaTimer > 0 && p.sectorDeltaText) {
+        // Live F1/GT Sector Split Delta Toast (S1 / S2)
         ctx.fillStyle = 'rgba(8, 12, 26, 0.88)';
         ctx.fillRect(10, 140, 114, 17);
         ctx.strokeStyle = p.sectorDeltaColor;
@@ -1731,9 +1773,54 @@ export class GameRenderer {
       }
     }
 
-    // --- TOP-CENTER: 16-Bit Rearview Mirror (hidden in solo Drift mode) ---
-    if (!isDriftMode) {
+    // --- TOP-CENTER: 16-Bit Rearview Mirror (hidden in solo Drift & Time Attack) ---
+    if (!isDriftMode && engine.raceType !== 'timeattack') {
       this.renderRearviewMirror(ctx, engine);
+    }
+
+    // --- YELLOW FLAG LOCAL CAUTION BADGE (top-right below quick controls) ---
+    if (engine.phase === 'racing' && engine.yellowFlagTimer > 0) {
+      const blink = Math.floor(this.now / 200) % 2 === 0;
+      const yx = CANVAS_WIDTH - 156;
+      const yy = 42;
+      ctx.fillStyle = blink ? 'rgba(250, 204, 21, 0.94)' : 'rgba(24, 24, 12, 0.90)';
+      ctx.fillRect(yx, yy, 146, 20);
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(yx, yy, 146, 20);
+      ctx.font = 'bold 10px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = blink ? '#090d16' : '#facc15';
+      ctx.fillText('🟨 BANDEIRA AMARELA', yx + 73, yy + 13);
+      ctx.textAlign = 'left';
+    }
+
+    // --- 16-BIT RACE ENGINEER / SPOTTER RADIO BOX ---
+    if (engine.spotter && engine.spotter.timer > 0 && engine.spotter.text) {
+      const sp = engine.spotter;
+      const spAlpha = sp.timer < 0.35 ? sp.timer / 0.35 : 1;
+      const sw = Math.min(310, Math.max(170, sp.text.length * 6.2 + 34));
+      const sx = Math.round((CANVAS_WIDTH - sw) / 2);
+      const sy = isDriftMode || engine.raceType === 'timeattack' ? 14 : 48;
+      ctx.save();
+      ctx.globalAlpha = spAlpha;
+      ctx.fillStyle = 'rgba(6, 12, 26, 0.90)';
+      ctx.fillRect(sx, sy, sw, 20);
+      ctx.strokeStyle = sp.color || '#38bdf8';
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(sx, sy, sw, 20);
+      // Animated 3-bar radio audio equalizer on the left
+      const pulse = Math.floor(this.now / 90);
+      ctx.fillStyle = sp.color || '#38bdf8';
+      for (let b = 0; b < 3; b++) {
+        const bh = 4 + ((pulse + b * 2) % 4) * 2;
+        ctx.fillRect(sx + 6 + b * 4, sy + 15 - bh, 2, bh);
+      }
+      ctx.font = 'bold 9px monospace';
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillText(`📻 ${sp.text}`, sx + 20, sy + 13);
+      ctx.restore();
     }
 
     // --- OIL SLICK AHEAD REFLEX WARNING BADGE ---
@@ -1902,12 +1989,12 @@ export class GameRenderer {
       ctx.fillRect(Math.round(lx), by + 47, ledW, 8);
     }
 
-    // Nitro charges (auto-sized to fit up to 6 charges cleanly)
+    // Nitro charges (auto-sized to fit up to 6 charges cleanly, including Skill-to-Nitro bonus charges!)
     ctx.textAlign = 'left';
     ctx.font = 'bold 10px monospace';
     ctx.fillStyle = '#00e5ff';
     ctx.fillText('NITRO:', bx + 8, by + 69);
-    const maxCharges = engine.carDef.physics.nitroCharges;
+    const maxCharges = Math.min(6, Math.max(engine.carDef.physics.nitroCharges, p.nitroCharges));
     const availW = 108;
     const gap = 3;
     const slotW = Math.min(20, Math.floor((availW - gap * (maxCharges - 1)) / maxCharges));
@@ -1920,7 +2007,7 @@ export class GameRenderer {
       ctx.strokeRect(sx, by + 60, slotW, 11);
     }
 
-    // Drift Charge (3 tiers) OR Slipstream / Slingshot Overtake Gauge
+    // Drift Charge (3 tiers) OR Slipstream / Slingshot OR Skill-to-Nitro Recharge Gauge!
     if (p.drifting) {
       const df = Math.min(1, p.driftCharge / 1.75);
       const tierCol = p.driftTier === 3 ? '#e879f9' : p.driftTier === 2 ? '#facc15' : '#38bdf8';
@@ -1956,6 +2043,13 @@ export class GameRenderer {
         ctx.fillStyle = '#32ff7e';
         ctx.fillText('VÁCUO CHEIO! SAIA >>', bx + 84, by - 4);
       }
+    } else {
+      // Skill-to-Nitro Progress Bar (fills from Drifts, Perfect Shifts, Slipstream & Near-Misses!)
+      const sk = Math.max(0, Math.min(1, (p.nitroSkillCharge || 0) / 100));
+      ctx.fillStyle = '#17203b';
+      ctx.fillRect(bx + 8, by + 75, 152, 5);
+      ctx.fillStyle = sk > 0.75 ? '#facc15' : '#00e5ff';
+      ctx.fillRect(bx + 8, by + 75, Math.round(152 * sk), 5);
     }
   }
 

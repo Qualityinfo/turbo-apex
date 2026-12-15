@@ -146,11 +146,67 @@ export const PAINT_DEFS = [
   },
 ];
 
+export const TIRE_COMPOUNDS = {
+  soft: {
+    id: 'soft',
+    short: 'MACIO',
+    badge: 'M',
+    color: '#ff3b6b',
+    desc: 'Máximo grip e aquece rápido, mas desgasta mais depressa',
+    gripMult: 0.86, // lower centrifugal = more grip
+    wearMult: 1.48,
+    heatMult: 1.25,
+    wetPenalty: 1.35,
+  },
+  medium: {
+    id: 'medium',
+    short: 'MÉDIO',
+    badge: 'E',
+    color: '#facc15',
+    desc: 'Equilíbrio ideal entre aderência e durabilidade',
+    gripMult: 1.0,
+    wearMult: 1.0,
+    heatMult: 1.0,
+    wetPenalty: 1.15,
+  },
+  hard: {
+    id: 'hard',
+    short: 'DURO',
+    badge: 'D',
+    color: '#e2e8f0',
+    desc: 'Alta durabilidade para stints longos com grip moderado',
+    gripMult: 1.08,
+    wearMult: 0.64,
+    heatMult: 0.78,
+    wetPenalty: 1.25,
+  },
+  wet: {
+    id: 'wet',
+    short: 'CHUVA',
+    badge: 'C',
+    color: '#38bdf8',
+    desc: 'Corta aquaplanagem no molhado; no seco desgasta rápido',
+    gripMult: 1.07,
+    wearMult: 1.52,
+    heatMult: 1.32,
+    wetPenalty: 0.15, // cuts 85% of rain/snow slip!
+    isWet: true,
+  },
+};
+
+export const TIRE_COMPOUND_ORDER = ['soft', 'medium', 'hard', 'wet'];
+
+export const DEFAULT_TUNING = {
+  gearRatio: 0, // -5 (curta/+acel) .. +5 (longa/+final)
+  downforce: 0, // -5 (reta) .. +5 (curva)
+  brakeBias: 0, // -5 (suave) .. +5 (forte)
+};
+
 /**
- * Returns a derived car definition with per-car garage upgrades, components & paint applied.
- * Strictly preserves car.maxKmh and car.physics.maxSpeed.
+ * Returns a derived car definition with per-car garage upgrades, components, paint & fine tuning applied.
+ * Strictly preserves car.maxKmh and car.physics.maxSpeed (with slight tuning aero/gear trade-offs).
  */
-export function getUpgradedCar(car, upg = {}, comps = {}, paintId = 'stock') {
+export function getUpgradedCar(car, upg = {}, comps = {}, paintId = 'stock', tuning = null) {
   const eng = upg.engine || 0;
   const trb = upg.turbo || 0;
   const tir = upg.tires || 0;
@@ -162,6 +218,21 @@ export function getUpgradedCar(car, upg = {}, comps = {}, paintId = 'stock') {
   const hasCeramic = !!comps.ceramic_brakes;
   const hasWing = !!comps.gt_wing;
 
+  const t = tuning || DEFAULT_TUNING;
+  const gearTune = Math.max(-5, Math.min(5, Number(t.gearRatio) || 0));
+  const aeroTune = Math.max(-5, Math.min(5, Number(t.downforce) || 0));
+  const brakeTune = Math.max(-5, Math.min(5, Number(t.brakeBias) || 0));
+
+  // Fine tuning trade-offs:
+  // gearRatio: negative = shorter gears (+10% accel, -3% top speed), positive = taller (+2.5% top speed, -6% accel)
+  const gearAccelMult = 1 - gearTune * 0.018;
+  const gearRatioScale = 1 + gearTune * 0.012;
+  // downforce: positive = more corner grip (-12% centrifugal, +12% aero drag), negative = low drag (-14% drag, +10% centrifugal)
+  const aeroGripMult = 1 - aeroTune * 0.024;
+  const aeroDragMult = 1 + aeroTune * 0.026;
+  // brakeBias: positive = stronger brakes (+18% braking, +12% heat), negative = gentler (-12% braking, -10% heat)
+  const brakePowerMult = 1 + brakeTune * 0.032;
+
   const paintDef = PAINT_DEFS.find((p) => p.id === paintId);
   const palette = paintDef && paintDef.palette ? paintDef.palette : car.palette;
   const extraNitroCharges = (trb >= 3 ? 1 : 0) + (trb >= 5 ? 1 : 0);
@@ -169,20 +240,24 @@ export function getUpgradedCar(car, upg = {}, comps = {}, paintId = 'stock') {
   return {
     ...car,
     palette,
+    tuning: { gearRatio: gearTune, downforce: aeroTune, brakeBias: brakeTune },
     stats: {
-      speed: car.stats.speed,
-      accel: Math.min(100, car.stats.accel + eng * 4 + (hasExhaust ? 6 : 0)),
-      handling: Math.min(100, car.stats.handling + tir * 4 + (hasWing ? 8 : 0)),
+      speed: Math.min(100, Math.max(40, car.stats.speed + Math.round((gearTune - aeroTune) * 0.6))),
+      accel: Math.min(100, Math.max(40, car.stats.accel + eng * 4 + (hasExhaust ? 6 : 0) - Math.round(gearTune * 1.2))),
+      handling: Math.min(100, Math.max(40, car.stats.handling + tir * 4 + (hasWing ? 8 : 0) + Math.round(aeroTune * 1.4))),
       nitro: Math.min(100, car.stats.nitro + trb * 4),
     },
     physics: {
       ...car.physics,
-      // Engine upgrades + Titanium Exhaust boost acceleration & torque (top speed limit stays exact!)
-      accel: Math.round(car.physics.accel * (1 + eng * 0.085) * (hasExhaust ? 1.08 : 1)),
-      braking: Math.round(car.physics.braking * (1 + tir * 0.06) * (hasCeramic ? 1.22 : 1)),
-      handling: car.physics.handling * (1 + tir * 0.055) * (hasWing ? 1.08 : 1),
+      // Engine upgrades + Titanium Exhaust + Gear Ratio tuning
+      accel: Math.round(car.physics.accel * (1 + eng * 0.085) * (hasExhaust ? 1.08 : 1) * gearAccelMult),
+      braking: Math.round(car.physics.braking * (1 + tir * 0.06) * (hasCeramic ? 1.22 : 1) * brakePowerMult),
+      handling: car.physics.handling * (1 + tir * 0.055) * (hasWing ? 1.08 : 1) * (1 + aeroTune * 0.012),
       driftBoost: car.physics.driftBoost + tir * 0.025,
-      gripMult: (1 - tir * 0.055) * (hasWing ? 0.85 : 1),
+      gripMult: (1 - tir * 0.055) * (hasWing ? 0.85 : 1) * aeroGripMult,
+      aeroDragMult,
+      gearRatioScale,
+      brakeHeatMult: 1 + brakeTune * 0.025,
       tireDurability: (1 + tir * 0.14) * (hasCeramic ? 1.18 : 1),
       fuelBurn: (car.physics.fuelBurn || 1.0) * (hasFuelCell ? 0.82 : 1),
       damageResist: hasCarbon ? 0.7 : 1.0,

@@ -2423,3 +2423,58 @@ kbd {
     padding: 4px 6px;
   }
 }
+
+/* --- Time Attack, Tire Compounds & Garage Fine Tuning Setup --- */
+.pcr-mp-btn.mp-timeattack {
+  border-color: rgba(56, 189, 248, 0.55);
+  background: linear-gradient(180deg, rgba(14, 165, 233, 0.22), rgba(8, 20, 42, 0.9));
+}
+.pcr-mp-btn.mp-timeattack:hover {
+  border-color: #38bdf8;
+  box-shadow: 0 0 14px rgba(56, 189, 248, 0.35);
+}
+
+.diff-btn.comp-soft.active { border-color: #ff3b6b; color: #ff3b6b; background: rgba(255, 59, 107, 0.16); }
+.diff-btn.comp-medium.active { border-color: #facc15; color: #facc15; background: rgba(250, 204, 21, 0.16); }
+.diff-btn.comp-hard.active { border-color: #e2e8f0; color: #ffffff; background: rgba(226, 232, 240, 0.16); }
+.diff-btn.comp-wet.active { border-color: #38bdf8; color: #38bdf8; background: rgba(56, 189, 248, 0.16); }
+
+.tuning-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.tuning-card {
+  background: rgba(12, 18, 36, 0.85);
+  border: 1.5px solid #263663;
+  border-radius: 6px;
+  padding: 9px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.tuning-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  font-weight: 900;
+  color: #f8fafc;
+}
+.tuning-val {
+  color: #00e5ff;
+  font-family: monospace;
+  font-size: 11px;
+}
+.tuning-slider {
+  width: 100%;
+  accent-color: #00e5ff;
+  cursor: pointer;
+}
+.tuning-ends {
+  display: flex;
+  justify-content: space-between;
+  font-size: 9px;
+  color: #94a3b8;
+  letter-spacing: 0.3px;
+}
