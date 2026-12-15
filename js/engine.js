@@ -22,7 +22,7 @@ export function clamp(val, min, max) {
 
 const GEAR_RATIOS = [0.22, 0.40, 0.58, 0.75, 0.90, 1.0];
 const GEAR_TORQUE_MULTS = [1.32, 1.14, 0.98, 0.85, 0.72, 0.58];
-const CANDIDATE_LANES = [-0.68, 0, 0.68];
+const CANDIDATE_LANES = [-0.74, -0.36, 0, 0.36, 0.74];
 const MAX_GEARS = 6;
 const IDLE_RPM = 1200;
 const REDLINE_RPM = 9000;
@@ -380,9 +380,15 @@ export class RaceEngine {
         errorCooldown: 3 + Math.random() * 4,
         oilSlipTimer: 0,
         oilSlipDir: 0,
-        // Scheduled Pit-Stop (scales naturally with chosen lap count; skipped on 1-lap sprint)
-        pitLap: effectiveTrack.laps <= 1 ? 99 : Math.max(2, Math.min(effectiveTrack.laps, Math.ceil(effectiveTrack.laps * 0.6) + (i % 2))),
-        hasPitted: false,
+        // Multi-Stop Tactical Pit Strategy (real AI fuel, tire wear, wet-weather swaps & undercut fresh-tire boost!)
+        fuel: 66 + ((i * 7) % 28), // staggered fuel loads so rivals pit across different windows!
+        tires: 72 + ((i * 9) % 24),
+        onWetTires: this.weatherType === 'rain' || this.weatherType === 'snow',
+        wantsPit: false,
+        pitCount: 0,
+        pitCooldown: 10 + i * 2.5,
+        freshTireTimer: 0,
+        slingshotTimer: 0,
         pitting: false,
         leavingPit: false,
         pitTimer: 0,
@@ -1905,17 +1911,35 @@ export class RaceEngine {
       if (ai.errorCooldown > 0) ai.errorCooldown = Math.max(0, ai.errorCooldown - dt);
       if (ai.errorTimer > 0) ai.errorTimer = Math.max(0, ai.errorTimer - dt);
       if (ai.oilSlipTimer > 0) ai.oilSlipTimer = Math.max(0, ai.oilSlipTimer - dt);
+      if (ai.pitCooldown > 0) ai.pitCooldown = Math.max(0, ai.pitCooldown - dt);
+      if (ai.freshTireTimer > 0) ai.freshTireTimer = Math.max(0, ai.freshTireTimer - dt);
+      if (ai.slingshotTimer > 0) ai.slingshotTimer = Math.max(0, ai.slingshotTimer - dt);
 
-      // --- 0. SCHEDULED AI PIT-STOP (uses separate Pit Lane cleanly, never re-enters on later laps!) ---
+      // --- 0. DYNAMIC MULTI-STOP AI PIT-STOP (real fuel/tire burn + reactive rain tire swap!) ---
       if (ai.leavingPit && !seg.pitPhase) {
         ai.leavingPit = false;
       }
-      if (isRacing && !ai.hasPitted && ai.lap === ai.pitLap) {
+
+      const isWetNow = (this.weatherType === 'rain' || this.weatherType === 'snow') && this.weatherIntensity > 0.42;
+      if (isRacing && !ai.pitting) {
+        // Real fuel & tire consumption so AI naturally pits multiple times in multi-lap races!
+        const burnRate = 2.45 * (ai.nitroTimer > 0 ? 1.55 : 1.0);
+        ai.fuel = Math.max(8, (ai.fuel ?? 80) - burnRate * dt);
+        const tireBurn = (1.15 + (absCur > 1.8 ? 0.95 : 0) + (ai.drifting ? 1.35 : 0)) * (isWetNow && !ai.onWetTires ? 1.3 : 1.0);
+        ai.tires = Math.max(12, (ai.tires ?? 85) - tireBurn * dt);
+
+        // Decide to pit when fuel <= 36%, tires <= 38%, OR rain hits while on dry tires (and pitCooldown expired!)
+        const needsWeatherSwap = isWetNow && !ai.onWetTires;
+        const needsDrySwap = !isWetNow && ai.onWetTires && this.weatherIntensity < 0.05;
+        const canPitNow = ai.pitCooldown <= 0 && !ai.leavingPit && !(ai.lap >= this.track.config.laps && ai.z > trackLen * 0.72);
+        ai.wantsPit = canPitNow && (ai.fuel <= 36 || ai.tires <= 38 || needsWeatherSwap || needsDrySwap);
+      }
+
+      if (isRacing && (ai.pitting || ai.wantsPit)) {
         if (ai.pitting) {
           ai.pitTimer -= dt;
           ai.offset += (1.72 - ai.offset) * Math.min(1, dt * 7);
           ai.speed = Math.max(0, ai.speed - 14500 * dt);
-          // Smoothly roll to a halt along the Pit bay instead of freezing abruptly
           const pitMove = ai.speed * dt;
           ai.z = (ai.z + pitMove) % trackLen;
           ai.totalDistance += pitMove;
@@ -1925,24 +1949,31 @@ export class RaceEngine {
           ai.visualSteer = 0;
           if (ai.pitTimer <= 0) {
             ai.pitting = false;
-            ai.hasPitted = true;
+            ai.wantsPit = false;
             ai.leavingPit = true;
+            ai.pitCount = (ai.pitCount || 0) + 1;
+            ai.fuel = 100;
+            ai.tires = 100;
+            ai.onWetTires = isWetNow;
+            ai.pitCooldown = 14.5 + Math.random() * 4.0; // prevents re-entering same pit box immediately
+            ai.freshTireTimer = 6.5; // realistic fresh-tire undercut pace boost out of the pits!
           }
           continue;
         }
-        // Pull into either separate Pit Lane on their scheduled lap once cleanly inside the demarcated box (fair 1.95s stop!)
+        // Pull into either of the 2 separate Pit Lanes once cleanly inside the demarcated Pit Box!
         if (seg.isPitBox && ai.offset >= 1.25) {
           ai.pitting = true;
-          ai.pitTimer = 1.95;
+          ai.pitTimer = 1.75 + Math.random() * 0.35;
+          this.triggerSpotter('ai_pit', `⛽ ${ai.name} ENTROU NOS BOXES! (PIT #${(ai.pitCount || 0) + 1})`, '#38bdf8', 2.4);
           continue;
         }
       }
 
-      // --- 1. CONTINUOUS PARABOLIC RACING LINE (Outside -> Smooth Turn-In -> Inside Apex -> Exit) ---
+      // --- 1. CONTINUOUS PARABOLIC RACING LINE + S-CURVE (CHICANE) ANTICIPATION ---
       let desiredOffset = 0;
-      const apexWidth = 0.68 * ai.cornering;
+      const apexWidth = 0.72 * ai.cornering;
       const isFinalLap = ai.lap >= this.track.config.laps;
-      const isEnteringPit = isRacing && !ai.hasPitted && ai.lap === ai.pitLap && !!seg.pitApproach;
+      const isEnteringPit = isRacing && ai.wantsPit && !!seg.pitApproach;
 
       if (isEnteringPit) {
         // Enter the separate Pit Lane via the Pit Entry fork
@@ -1954,11 +1985,12 @@ export class RaceEngine {
         // Merge smoothly from Pit Exit onto the right side of the main straight
         desiredOffset = 0.68;
       } else {
-        // Continuous weighted blend eliminates abrupt lane snapping at corner entry!
-        const apexPull = clamp(curCurve * 0.28 + nearCurve * 0.14, -1, 1);
-        const approachSwing = clamp(-aheadCurve * 0.22, -1, 1) * (1 - Math.min(1, absCur * 0.45));
-        const straightLane = ((ai.id % 3) - 1) * 0.30 * (1 - Math.min(1, (absCur + absAhead) * 0.25));
-        desiredOffset = clamp((apexPull + approachSwing) * apexWidth + straightLane, -0.78, 0.78);
+        // Continuous weighted blend + chicane exit setup when next corner bends the opposite way!
+        const isChicane = curCurve * aheadCurve < -1.8;
+        const apexPull = clamp(curCurve * 0.30 + nearCurve * 0.16, -1, 1);
+        const approachSwing = clamp(-aheadCurve * (isChicane ? 0.32 : 0.22), -1, 1) * (1 - Math.min(1, absCur * 0.42));
+        const straightLane = ((ai.id % 3) - 1) * 0.28 * (1 - Math.min(1, (absCur + absAhead) * 0.25));
+        desiredOffset = clamp((apexPull + approachSwing) * apexWidth + straightLane, -0.80, 0.80);
       }
 
       // --- 2. PLAYER PRESSURE & OCCASIONAL HUMAN ERROR ON SHARP CORNERS ---
@@ -2151,10 +2183,13 @@ export class RaceEngine {
         }
       }
 
-      // Update AI slipstream charge
+      // Update AI slipstream charge + trigger Slingshot carryover when popping out to overtake!
       if (inSlipstream && ai.speed > ai.maxSpeed * 0.55) {
-        ai.slipstream = Math.min(1, ai.slipstream + dt * 1.1);
+        ai.slipstream = Math.min(1, ai.slipstream + dt * 1.18);
       } else {
+        if (ai.slipstream >= 0.48 && ai.slingshotTimer <= 0 && !ai.offRoad && !ai.pitting) {
+          ai.slingshotTimer = 1.15;
+        }
         ai.slipstream = Math.max(0, ai.slipstream - dt * 1.4);
       }
 
@@ -2235,11 +2270,12 @@ export class RaceEngine {
         rubber = 1.0 + t * (this.difficulty.rubberBehind - 1.0);
       }
 
-      // Subtle AI tire degradation before scheduled Pit-Stop (fresh tires after pit restore full pace!)
-      const aiTirePace = !ai.hasPitted && ai.lap >= ai.pitLap ? 0.965 : 1.0;
-      let targetSpeed = ai.maxSpeed * cornerSlowdown * rubber * aiTirePace * (isFinalLap ? 1.02 : 1.0);
-      if (ai.slipstream > 0.2) targetSpeed *= 1 + ai.slipstream * 0.12;
-      if (ai.driftBoostTimer > 0) targetSpeed *= 1.06;
+      // Real AI tire wear & fresh-tire undercut pace after Pit-Stop!
+      const aiTirePace = ai.freshTireTimer > 0 ? 1.032 : (ai.tires ?? 80) < 35 ? 0.945 : 1.0;
+      const aiWetPace = isWetTrack && !ai.onWetTires ? 1 - this.weatherIntensity * 0.08 : 1.0;
+      let targetSpeed = ai.maxSpeed * cornerSlowdown * rubber * aiTirePace * aiWetPace * (isFinalLap ? 1.025 : 1.0);
+      if (ai.slipstream > 0.2 || ai.slingshotTimer > 0) targetSpeed *= 1 + Math.max(ai.slipstream, ai.slingshotTimer > 0 ? 0.85 : 0) * 0.13;
+      if (ai.driftBoostTimer > 0) targetSpeed *= 1.07;
       if (ai.nitroTimer > 0) targetSpeed *= 1.14;
       if (ai.offRoad || ai.errorTimer > 0) targetSpeed *= 0.74;
       if (ai.oilSlipTimer > 0) targetSpeed *= 0.83;
