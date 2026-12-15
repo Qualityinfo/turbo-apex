@@ -1,6 +1,6 @@
-// TURBO APEX 16 — PWA Service Worker v3 (Fresh Network-First + Clean Offline Fallback)
+// TURBO APEX 16 — PWA Service Worker v4 (Fresh Network-First + Clean Offline Fallback)
 
-const CACHE_NAME = 'turbo-apex-16-pwa-v3';
+const CACHE_NAME = 'turbo-apex-16-pwa-v4';
 const CORE_ASSETS = [
   './',
   './index.html',

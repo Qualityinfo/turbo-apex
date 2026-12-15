@@ -1605,25 +1605,34 @@ export class GameRenderer {
         ctx.restore();
       }
     } else {
-      // Animated position pop on overtake!
-      const posPop = p.posPopTimer > 0 ? 1 + (p.posPopTimer / 0.45) * 0.32 : 1;
-      ctx.save();
-      ctx.translate(32, 26);
-      ctx.scale(posPop, posPop);
-      ctx.font = 'bold 20px monospace';
-      ctx.textAlign = 'center';
-      ctx.fillStyle = p.posPopTimer > 0 ? (p.posPopUp ? '#32ff7e' : '#ff3b6b') : engine.position <= 3 ? '#ffcc00' : '#ffffff';
-      ctx.fillText(`${engine.position}º`, 0, 6);
-      ctx.restore();
-      ctx.textAlign = 'left';
+      if (engine.raceType === 'timeattack') {
+        ctx.font = 'bold 13px monospace';
+        ctx.fillStyle = '#00e5ff';
+        ctx.fillText('👻 TIME', 18, 30);
+        ctx.font = 'bold 11px monospace';
+        ctx.fillStyle = '#facc15';
+        ctx.fillText(`VOLTA ${Math.min(p.lap, cfg.laps)}/${cfg.laps}`, 92, 30);
+      } else {
+        // Animated position pop on overtake!
+        const posPop = p.posPopTimer > 0 ? 1 + (p.posPopTimer / 0.45) * 0.32 : 1;
+        ctx.save();
+        ctx.translate(32, 26);
+        ctx.scale(posPop, posPop);
+        ctx.font = 'bold 20px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = p.posPopTimer > 0 ? (p.posPopUp ? '#32ff7e' : '#ff3b6b') : engine.position <= 3 ? '#ffcc00' : '#ffffff';
+        ctx.fillText(`${engine.position}º`, 0, 6);
+        ctx.restore();
+        ctx.textAlign = 'left';
 
-      ctx.font = 'bold 11px monospace';
-      ctx.fillStyle = '#9aa7c7';
-      const totalShown = engine.raceType === 'elimination' || engine.raceType === 'lan' || engine.raceType === 'duel' ? engine.activeRacers : TOTAL_AI_CARS + 1;
-      ctx.fillText(`/${totalShown}`, 54, 31);
+        ctx.font = 'bold 11px monospace';
+        ctx.fillStyle = '#9aa7c7';
+        const totalShown = engine.raceType === 'elimination' || engine.raceType === 'lan' || engine.raceType === 'duel' ? engine.activeRacers : TOTAL_AI_CARS + 1;
+        ctx.fillText(`/${totalShown}`, 54, 31);
 
-      ctx.fillStyle = engine.raceType === 'elimination' ? '#ff4d6d' : '#00e5ff';
-      ctx.fillText(`VOLTA ${Math.min(p.lap, cfg.laps)}/${cfg.laps}`, 92, 31);
+        ctx.fillStyle = engine.raceType === 'elimination' ? '#ff4d6d' : '#00e5ff';
+        ctx.fillText(`VOLTA ${Math.min(p.lap, cfg.laps)}/${cfg.laps}`, 92, 31);
+      }
 
       // Elimination Danger Zone warning when player is currently in LAST place!
       if (engine.raceType === 'elimination' && engine.position >= engine.activeRacers && engine.activeRacers > 1) {
@@ -1643,7 +1652,11 @@ export class GameRenderer {
       ctx.fillStyle = '#94a3b8';
       ctx.fillText(`VOLTA ${formatTime(p.lapTime)}`, 18, 64);
 
-      if (engine.difficulty) {
+      if (engine.raceType === 'timeattack') {
+        ctx.font = 'bold 10px monospace';
+        ctx.fillStyle = '#32ff7e';
+        ctx.fillText(`MELHOR: ${formatTime(p.bestLap)}`, 18, 78);
+      } else if (engine.difficulty) {
         ctx.font = 'bold 10px monospace';
         ctx.fillStyle = engine.difficulty.color;
         ctx.fillText(`DIF: ${engine.difficulty.label}`, 18, 78);

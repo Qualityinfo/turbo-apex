@@ -278,6 +278,7 @@ export class RaceEngine {
       this.player2 = {
         ...this.player,
         telemetry: { ...this.player.telemetry },
+        bestSectors: [Infinity, Infinity],
         x: 0.45,
         z: 0,
         nitroCharges: this.carDef2.physics.nitroCharges,
@@ -2188,12 +2189,13 @@ export class RaceEngine {
         ai.driftTime = 0;
       }
 
-      // --- 6. AI NITRO ON STRAIGHTS (saves last charge for Final Lap battles; paused while player is pitting!) ---
+      // --- 6. AI NITRO ON STRAIGHTS (saves last charge for Final Lap battles; paused during Pit or Yellow Flag!) ---
       const gap = ai.totalDistance - pDist;
       const canSpendNitro = isFinalLap ? ai.nitroCharges > 0 : ai.nitroCharges > 1;
       if (
         isRacing &&
         !p.pitting &&
+        this.yellowFlagTimer <= 0 &&
         canSpendNitro &&
         ai.nitroTimer <= 0 &&
         ai.nitroCooldown <= 0 &&
@@ -2246,6 +2248,16 @@ export class RaceEngine {
       if (p.pitting) {
         const pitPaceMult = Math.abs(dzToPlayer) < 3200 ? 0.48 : 0.62;
         targetSpeed *= pitPaceMult;
+      }
+
+      // Local Yellow Flag caution: AI slows slightly near the incident zone to avoid pile-ups!
+      if (this.yellowFlagTimer > 0) {
+        let dzY = this.yellowFlagZ - ai.z;
+        if (dzY < -trackLen / 2) dzY += trackLen;
+        if (dzY > trackLen / 2) dzY -= trackLen;
+        if (Math.abs(dzY) < 2200) {
+          targetSpeed *= 0.82;
+        }
       }
 
       const aiSpeedCap = ai.nitroTimer > 0 || ai.slipstream > 0.4 ? this.maxPlayerSpeed * 1.005 : this.maxPlayerSpeed * 0.99;

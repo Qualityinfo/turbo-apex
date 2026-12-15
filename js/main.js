@@ -668,7 +668,21 @@ class TurboApexApp {
           tuning[s.key] = nv;
           valEl.textContent = s.fmt(nv);
           this.saveGarage();
-          this.renderGarage();
+          // Update left car stats panel smoothly without destroying the active slider!
+          const updatedCar = this.getConfiguredCar(rawCar);
+          const statsEl = document.getElementById('garage-car-stats');
+          if (statsEl) {
+            const statRow = (label, val) => `
+              <div class="stat-row">
+                <span class="stat-label">${label}</span>
+                <div class="stat-bar"><div class="stat-fill" style="width:${val}%"></div></div>
+              </div>`;
+            statsEl.innerHTML =
+              statRow('VELOC', updatedCar.stats.speed) +
+              statRow('ACEL', updatedCar.stats.accel) +
+              statRow('DRIFT', updatedCar.stats.handling) +
+              statRow('NITRO', updatedCar.stats.nitro);
+          }
         });
         stack.appendChild(card);
       }
@@ -2394,8 +2408,9 @@ class TurboApexApp {
     const p = this.engine.player;
     const track = this.engine.track.config;
     this.saveRecord(track.id, p.bestLap);
+    let savedNewGhost = false;
     if (this.engine.raceType === 'timeattack' && this.engine.bestGhostLap) {
-      this.saveGhost(track.id, this.engine.bestGhostLap);
+      savedNewGhost = this.saveGhost(track.id, this.engine.bestGhostLap);
     }
 
     const pos = this.engine.playerEliminated
@@ -2404,9 +2419,53 @@ class TurboApexApp {
     const diff = this.engine.difficulty;
     const isElim = this.engine.raceType === 'elimination';
     const isDrift = this.engine.raceType === 'drift';
+    const isTimeAttack = this.engine.raceType === 'timeattack';
     const isCareer = this.mode === 'career' && !!this.activeCareerEvent;
     const isSplit = this.engine.raceType === 'split' && !!this.engine.player2;
     const tel = p.telemetry || { maxKmh: 0, overtakes: 0, perfectShifts: 0, driftTime: 0, collisions: 0, pitStops: 0 };
+
+    if (isTimeAttack) {
+      const laps = track.laps || this.selectedLaps || 3;
+      const earnedCredits = savedNewGhost ? 650 : 350;
+      this.garage.credits += earnedCredits;
+      this.saveGarage();
+
+      document.getElementById('res-track-name').textContent = `${track.name} — CONTRA-RELÓGIO (${laps} VOLTAS)`;
+      document.getElementById('res-headline').textContent = savedNewGhost
+        ? '👻 NOVO RECORDE! FANTASMA SALVO!'
+        : '⏱️ SESSÃO CONCLUÍDA!';
+      document.getElementById('res-stats').innerHTML = `
+        <div class="stat-pill"><span class="k">MELHOR VOLTA</span><span class="v" style="color:#00e5ff">${formatTime(p.bestLap)}</span></div>
+        <div class="stat-pill"><span class="k">RECORDE PISTA</span><span class="v" style="color:#facc15">${formatTime(this.records[track.id] || p.bestLap)}</span></div>
+        <div class="stat-pill"><span class="k">PRÊMIO</span><span class="v" style="color:#32ff7e">+${earnedCredits} CR</span></div>
+      `;
+      let telEl = document.getElementById('res-telemetry');
+      if (!telEl) {
+        telEl = document.createElement('div');
+        telEl.id = 'res-telemetry';
+        telEl.className = 'telemetry-strip';
+        document.getElementById('res-stats').insertAdjacentElement('afterend', telEl);
+      }
+      telEl.innerHTML = `
+        <span>🚀 Vel. Máx: <b>${tel.maxKmh} km/h</b></span>
+        <span>⚡ Trocas Perf.: <b>${tel.perfectShifts}</b></span>
+        <span>⏱️ Tempo Total: <b>${formatTime(p.totalTime)}</b></span>
+      `;
+      let rewardEl = document.getElementById('res-reward-detail');
+      if (!rewardEl) {
+        rewardEl = document.createElement('div');
+        rewardEl.id = 'res-reward-detail';
+        rewardEl.className = 'reward-banner';
+        telEl.insertAdjacentElement('afterend', rewardEl);
+      }
+      rewardEl.textContent = savedNewGhost
+        ? `👻 Seu Carro Fantasma foi atualizado para ${formatTime(p.bestLap)}! • Saldo: ${this.garage.credits} CR`
+        : `👻 Tente superar seu Fantasma na próxima sessão! • Saldo: ${this.garage.credits} CR`;
+      document.getElementById('res-standings-wrap').classList.add('hidden');
+      document.getElementById('btn-res-next').textContent = 'PRÓXIMA PISTA →';
+      this.showScreen('results');
+      return;
+    }
 
     if (isCareer) {
       const ev = this.activeCareerEvent || CAREER_EVENTS[this.selectedCareerIdx] || CAREER_EVENTS[0];
