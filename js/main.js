@@ -702,6 +702,13 @@ class TurboApexApp {
     // Pause
     document.getElementById('btn-resume').addEventListener('click', () => this.togglePause(false));
     document.getElementById('btn-restart').addEventListener('click', () => {
+      if (this.mode === 'lan') {
+        this.lan.backToLobby();
+        this.audio.stopMusic();
+        this.audio.updateEngine(0, 1, false, false, false);
+        this.showScreen('lan');
+        return;
+      }
       const idx = this.mode === 'championship' ? this.championshipRound : this.selectedTrackIdx;
       this.beginRace(idx);
     });
@@ -709,6 +716,12 @@ class TurboApexApp {
 
     // Results
     document.getElementById('btn-res-retry').addEventListener('click', () => {
+      if (this.mode === 'lan') {
+        this.lan.backToLobby();
+        this.audio.stopMusic();
+        this.showScreen('lan');
+        return;
+      }
       const idx = this.mode === 'championship' ? this.championshipRound : this.selectedTrackIdx;
       this.beginRace(idx);
     });
@@ -716,6 +729,12 @@ class TurboApexApp {
       this.openGarage('results', this.selectedCarIdx);
     });
     document.getElementById('btn-res-next').addEventListener('click', () => {
+      if (this.mode === 'lan') {
+        this.lan.backToLobby();
+        this.audio.stopMusic();
+        this.showScreen('lan');
+        return;
+      }
       if (this.mode === 'championship') {
         if (this.championshipRound + 1 < TRACKS.length) {
           this.championshipRound++;
@@ -1588,9 +1607,21 @@ class TurboApexApp {
         <div class="stat-pill"><span class="k">BÔNUS 2P</span><span class="v" style="color:#32ff7e">+${earned} CR</span></div>
       `;
       let telEl = document.getElementById('res-telemetry');
-      if (telEl) telEl.innerHTML = `<span>🎮 P1: <b>${this.engine.carDef.name}</b></span><span>🎮 P2: <b>${this.engine.carDef2.name}</b></span>`;
+      if (!telEl) {
+        telEl = document.createElement('div');
+        telEl.id = 'res-telemetry';
+        telEl.className = 'telemetry-strip';
+        document.getElementById('res-stats').insertAdjacentElement('afterend', telEl);
+      }
+      telEl.innerHTML = `<span>🎮 P1: <b>${this.engine.carDef.name}</b></span><span>🎮 P2: <b>${this.engine.carDef2.name}</b></span>`;
       let rewardEl = document.getElementById('res-reward-detail');
-      if (rewardEl) rewardEl.textContent = `💰 Saldo da Garagem: ${this.garage.credits} CR`;
+      if (!rewardEl) {
+        rewardEl = document.createElement('div');
+        rewardEl.id = 'res-reward-detail';
+        rewardEl.className = 'reward-banner';
+        telEl.insertAdjacentElement('afterend', rewardEl);
+      }
+      rewardEl.textContent = `💰 Saldo da Garagem: ${this.garage.credits} CR`;
       document.getElementById('res-standings-wrap').classList.add('hidden');
       document.getElementById('btn-res-next').textContent = 'PRÓXIMA PISTA →';
       this.showScreen('results');
@@ -1680,8 +1711,9 @@ class TurboApexApp {
       ? `🥈 ${pos}º LUGAR — PÓDIO!`
       : `${pos}º LUGAR`;
 
+    const totalGrid = this.engine.raceType === 'lan' || isElim ? this.engine.activeRacers : TOTAL_AI_CARS + 1;
     document.getElementById('res-stats').innerHTML = `
-      <div class="stat-pill"><span class="k">POSIÇÃO</span><span class="v">${pos}º / ${TOTAL_AI_CARS + 1}</span></div>
+      <div class="stat-pill"><span class="k">POSIÇÃO</span><span class="v">${pos}º / ${totalGrid}</span></div>
       <div class="stat-pill"><span class="k">TEMPO TOTAL</span><span class="v">${formatTime(p.totalTime)}</span></div>
       <div class="stat-pill"><span class="k">PRÊMIO TOTAL</span><span class="v" style="color:#32ff7e">+${earnedCredits} CR</span></div>
     `;

@@ -661,6 +661,9 @@ export class GameRenderer {
         const destH = img.height * seg.p1.screen.scale * ROAD_WIDTH * 1.15;
         this.drawClippedSprite(ctx, img, spriteX - destW / 2, seg.p1.screen.y - destH, destW, destH, seg.clip);
       }
+      if (seg.cars.length > 1) {
+        seg.cars.sort((a, b) => b.z - a.z);
+      }
       for (const car of seg.cars) {
         const spriteSet = this.sprites.aiCars[car.id % this.sprites.aiCars.length];
         const mode = car.nitroTimer > 0 ? 'nitro' : car.braking ? 'brake' : 'normal';
@@ -672,7 +675,20 @@ export class GameRenderer {
         const spriteX = sx + (scale * car.offset * ROAD_WIDTH * CANVAS_WIDTH) / 2;
         const destW = img.width * scale * ROAD_WIDTH * 1.125;
         const destH = img.height * scale * ROAD_WIDTH * 1.125;
+        if (destW > 22 && destW < 420 && sy < seg.clip) {
+          ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+          ctx.beginPath();
+          ctx.ellipse(spriteX, sy - Math.max(1, destH * 0.03), destW * 0.40, Math.max(1.5, destH * 0.07), 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
         this.drawClippedSprite(ctx, img, spriteX - destW / 2, sy - destH, destW, destH, seg.clip);
+        if (car.nitroTimer > 0 && destW > 22 && destW < 420 && sy < seg.clip) {
+          const fw = Math.max(2, Math.round(destW * 0.065));
+          const fh = Math.max(4, Math.round(destH * 0.14));
+          ctx.fillStyle = 'rgba(0, 229, 255, 0.85)';
+          ctx.fillRect(Math.round(spriteX - destW * 0.22), Math.round(sy - destH * 0.16), fw, fh);
+          ctx.fillRect(Math.round(spriteX + destW * 0.16), Math.round(sy - destH * 0.16), fw, fh);
+        }
       }
 
       // Draw the other human player in 3D!

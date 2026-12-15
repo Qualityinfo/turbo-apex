@@ -338,6 +338,7 @@ export class RaceEngine {
   setLanRoster(players, myId) {
     this.remotePlayers.clear();
     const gridOffsets = [-0.55, 0.55, -0.22, 0.22];
+    const startVisualZ = (CAMERA_DEPTH * CAMERA_HEIGHT * (180 / 170)) % this.track.trackLength;
     for (const pl of players) {
       const slotOffset = gridOffsets[pl.slot % gridOffsets.length];
       if (pl.id === myId) {
@@ -348,8 +349,8 @@ export class RaceEngine {
           name: pl.name || `P${pl.slot + 1}`,
           carId: pl.carId || 'blaze',
           isRemote: true,
-          z: 0,
-          targetZ: 0,
+          z: startVisualZ,
+          targetZ: startVisualZ,
           x: slotOffset,
           targetX: slotOffset,
           offset: slotOffset,
@@ -372,8 +373,11 @@ export class RaceEngine {
 
   applyRemoteState(msg) {
     const rp = this.remotePlayers.get(msg.id);
-    if (!rp) return;
-    rp.targetZ = Number(msg.z) || 0;
+    if (!rp || !this.track) return;
+    const trackLen = this.track.trackLength;
+    const visualOff = CAMERA_DEPTH * CAMERA_HEIGHT * (180 / 170);
+    const rawZ = Number(msg.z) || 0;
+    rp.targetZ = (rawZ + visualOff) % trackLen;
     rp.targetX = Number(msg.x) || 0;
     rp.speed = Number(msg.speed) || 0;
     rp.visualSteer = Number(msg.visualSteer) || 0;
@@ -457,7 +461,8 @@ export class RaceEngine {
     }
 
     const isRacing = this.phase === 'racing';
-    if (isRacing) {
+    const p1Active = isRacing && !p.finished;
+    if (p1Active) {
       p.lapTime += dt;
       p.totalTime += dt;
     }
@@ -875,8 +880,8 @@ export class RaceEngine {
       : 0;
 
     // --- LONGITUDINAL PHYSICS ---
-    p.braking = isRacing && ((input.down && p.speed > 500) || p.pitting);
-    if (isRacing && !p.pitting) {
+    p.braking = p1Active && ((input.down && p.speed > 500) || p.pitting);
+    if (p1Active && !p.pitting) {
       if (input.up) {
         const netAccel = Math.max(phys.accel * 0.14, currentAccel - aeroDrag - cornerScrub) + slopeAccel;
         p.speed += netAccel * dt;
@@ -1623,6 +1628,23 @@ export class RaceEngine {
           if (Math.abs(p.x - desiredOffset) < 0.54 && p.speed < ai.speed + 550) {
             blockedAhead = true;
             if (dzToPlayer < 480 && p.speed < closestAheadSpeed) closestAheadSpeed = p.speed;
+          }
+        }
+      }
+
+      // Scan player 2 car in Local 2P Split-Screen so AI cleanly avoids P2 too!
+      if (isRacing && this.raceType === 'split' && this.player2 && !this.player2.pitting) {
+        const p2 = this.player2;
+        const p2CarZ = (p2.z + CAMERA_DEPTH * CAMERA_HEIGHT * (180 / 170)) % trackLen;
+        const dzToP2 = signedDistZ(ai.z, p2CarZ);
+        if (Math.abs(dzToP2) < 340 && Math.abs(p2.x - ai.offset) < 0.74) {
+          sideCarOffset = p2.x;
+        }
+        if (dzToP2 > 90 && dzToP2 < 1200) {
+          nearbyObstacles.push({ offset: p2.x, dz: dzToP2, speed: p2.speed });
+          if (Math.abs(p2.x - desiredOffset) < 0.54 && p2.speed < ai.speed + 550) {
+            blockedAhead = true;
+            if (dzToP2 < 480 && p2.speed < closestAheadSpeed) closestAheadSpeed = p2.speed;
           }
         }
       }

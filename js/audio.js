@@ -297,13 +297,14 @@ export class RetroAudio {
   }
 
   playBoost(pitch = 1) {
-    if (!this.initialized || !this.ctx || this.muted) return;
+    if (!this.initialized || !this.ctx || this.muted || this.ctx.state !== 'running') return;
+    const safePitch = isFinite(pitch) ? Math.max(0.25, Math.min(3.0, pitch)) : 1;
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
     osc.type = 'square';
-    osc.frequency.setValueAtTime(260 * pitch, now);
-    osc.frequency.exponentialRampToValueAtTime(780 * pitch, now + 0.22);
+    osc.frequency.setValueAtTime(260 * safePitch, now);
+    osc.frequency.exponentialRampToValueAtTime(780 * safePitch, now + 0.22);
     g.gain.setValueAtTime(0.18, now);
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
     osc.connect(g);

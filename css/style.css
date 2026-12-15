@@ -930,7 +930,7 @@ kbd {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding-right: 385px; /* clean clearance for top-right Install / Mobile / Audio / CRT chips */
+  padding-right: clamp(235px, 34%, 380px); /* clean clearance for top-right Install / Mobile / Audio / CRT chips */
 }
 
 .pcr-top-right {
