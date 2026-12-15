@@ -877,6 +877,7 @@ class TurboApexApp {
     document.getElementById('btn-sponsors-close')?.addEventListener('click', () => {
       document.getElementById('screen-sponsors')?.classList.remove('active');
     });
+    this.bindInterviewUI();
 
     document.getElementById('btn-mode-championship').addEventListener('click', () => {
       this.audio.init();
@@ -2130,6 +2131,178 @@ class TurboApexApp {
     if (cb) cb();
   }
 
+  bindInterviewUI() {
+    this._interviewOnDone = null;
+    document.getElementById('btn-int-skip')?.addEventListener('click', () => this.finishInterview());
+    document.getElementById('btn-int-continue')?.addEventListener('click', () => this.finishInterview());
+  }
+
+  openCareerInterview(ev, ctx, onDone) {
+    const modal = document.getElementById('screen-interview');
+    if (!modal) {
+      if (onDone) onDone();
+      return;
+    }
+
+    const pilot = this.career.pilot || { name: 'PILOTO', style: 'helmet', suitColor: '#ef4444', visorColor: '#00e5ff', trait: 'speed' };
+    const pilotName = pilot.name || 'PILOTO';
+    const sponsorName = ctx.sponsor ? ctx.sponsor.name : 'minha equipe';
+    const trackName = ctx.track ? ctx.track.name : ev.title;
+    const hostAvatar = { style: 'shades', suitColor: '#1d4ed8', visorColor: '#facc15' };
+
+    const hostAvEl = document.getElementById('int-host-avatar');
+    const drvAvEl = document.getElementById('int-driver-avatar');
+    const drvNmEl = document.getElementById('int-driver-name');
+    const hostFighter = document.getElementById('int-host-fighter');
+    const drvFighter = document.getElementById('int-driver-fighter');
+    const spEl = document.getElementById('int-speaker');
+    const txtEl = document.getElementById('int-text');
+    const choicesEl = document.getElementById('int-choices');
+    const bonusEl = document.getElementById('int-bonus-pill');
+    const contBtn = document.getElementById('btn-int-continue');
+
+    if (hostAvEl) {
+      hostAvEl.innerHTML = '';
+      hostAvEl.appendChild(createDriverPortrait(hostAvatar));
+    }
+    if (drvAvEl) {
+      drvAvEl.innerHTML = '';
+      drvAvEl.appendChild(createDriverPortrait(pilot));
+    }
+    if (drvNmEl) drvNmEl.textContent = `🧑‍🚀 ${pilotName}`;
+    if (hostFighter && drvFighter) {
+      hostFighter.classList.add('speaking');
+      hostFighter.classList.remove('dimmed');
+      drvFighter.classList.remove('speaking');
+      drvFighter.classList.add('dimmed');
+    }
+
+    // Dynamic commentator question based on real race performance!
+    let question = '';
+    if (ctx.passed && ctx.pos === 1 && (ctx.tel?.collisions || 0) === 0) {
+      question = `Espetacular, ${pilotName}! Vitória limpa em ${trackName} sem um único toque! Qual foi o segredo desse domínio absoluto?`;
+    } else if (ctx.passed && ev.eventType === 'drift') {
+      question = `Que show de fumaça em ${trackName}, ${pilotName}! A arquibancada foi à loucura com seus combos de Drift. Como você descreve essa apresentação?`;
+    } else if (ctx.passed && ev.eventType === 'duel') {
+      question = `Você derrotou ${ev.rivalName} no mano a mano em ${trackName}! Que recado você manda para o resto da Liga agora?`;
+    } else if (ctx.passed) {
+      question = `Grande corrida em ${trackName}, ${pilotName}! Você chegou a ${ctx.tel?.maxKmh || 240} km/h e bateu a meta do capítulo. Como avalia sua prova?`;
+    } else {
+      question = `Prova difícil hoje em ${trackName}, ${pilotName}. A meta era ${ev.targetLabel}, mas o grid estava feroz. O que faltou para virar esse jogo?`;
+    }
+
+    if (spEl) {
+      spEl.textContent = '🎙️ MARCELO (COMENTARISTA APEX TV):';
+      spEl.style.color = '#facc15';
+    }
+    if (txtEl) txtEl.textContent = `"${question}"`;
+    if (bonusEl) bonusEl.classList.add('hidden');
+    if (contBtn) contBtn.classList.add('hidden');
+
+    const options = ctx.passed
+      ? [
+          {
+            label: '🔥 "Vim para dominar a Liga Apex — ninguém segura meu ritmo!"',
+            rewardTag: '+40 XP',
+            xp: 40,
+            cr: 0,
+            hostReply: `QUE CONFIANÇA!! A torcida vibra e os rivais já estão avisados, ${pilotName}!`,
+          },
+          {
+            label: `🤝 "Todo crédito à equipe nos boxes e ao apoio da ${sponsorName}!"`,
+            rewardTag: '+150 CR',
+            xp: 0,
+            cr: 150,
+            hostReply: `Bela postura de campeão! A diretoria da ${sponsorName} adorou a entrevista e liberou bônus de mídia!`,
+          },
+          {
+            label: '🎯 "Acertei os pontos de frenagem, pneus e traçado perfeito em cada curva."',
+            rewardTag: '+25 XP • +75 CR',
+            xp: 25,
+            cr: 75,
+            hostReply: 'Análise cirúrgica de piloto profissional! Técnica pura no asfalto hoje.',
+          },
+        ]
+      : [
+          {
+            label: '🔥 "Isso só me deu mais fome — na próxima eu passo por cima de todos!"',
+            rewardTag: '+35 XP',
+            xp: 35,
+            cr: 0,
+            hostReply: `Espírito de guerreiro! Mal posso esperar para ver sua revanche em ${trackName}!`,
+          },
+          {
+            label: `🤝 "Agradeço à ${sponsorName} e à equipe — vamos ajustar o setup na Garagem!"`,
+            rewardTag: '+120 CR',
+            xp: 0,
+            cr: 120,
+            hostReply: `Atitude profissional! A ${sponsorName} reforçou o apoio para você evoluir o carro na Garagem.`,
+          },
+          {
+            label: '🎯 "Faltou administrar melhor os pneus e o Nitro nas voltas finais."',
+            rewardTag: '+20 XP • +60 CR',
+            xp: 20,
+            cr: 60,
+            hostReply: 'Boa leitura da corrida! Com esses ajustes você certamente vai buscar o pódio.',
+          },
+        ];
+
+    if (choicesEl) {
+      choicesEl.innerHTML = '';
+      choicesEl.classList.remove('hidden');
+      for (const opt of options) {
+        const btn = document.createElement('button');
+        btn.className = 'interview-choice-btn';
+        btn.innerHTML = `<span>${opt.label}</span><span class="choice-reward">${opt.rewardTag}</span>`;
+        btn.addEventListener('click', () => {
+          // Apply interview media/reputation reward immediately!
+          if (opt.cr > 0) {
+            this.garage.credits += opt.cr;
+            this.saveGarage();
+          }
+          if (opt.xp > 0) {
+            this.awardCareerXP(opt.xp);
+            this.saveCareer();
+          }
+          this.audio.playBoost(1.2);
+
+          // Highlight Driver -> Commentator closing reaction
+          if (hostFighter && drvFighter) {
+            hostFighter.classList.add('speaking');
+            hostFighter.classList.remove('dimmed');
+            drvFighter.classList.add('speaking');
+            drvFighter.classList.remove('dimmed');
+          }
+          if (spEl) {
+            spEl.textContent = '🎙️ MARCELO (COMENTARISTA APEX TV):';
+            spEl.style.color = '#32ff7e';
+          }
+          if (txtEl) txtEl.textContent = `"${opt.hostReply}"`;
+          choicesEl.classList.add('hidden');
+          if (bonusEl) {
+            const parts = [];
+            if (opt.xp > 0) parts.push(`+${opt.xp} XP`);
+            if (opt.cr > 0) parts.push(`+${opt.cr} CR`);
+            bonusEl.textContent = `🎙️ BÔNUS DA ENTREVISTA: ${parts.join(' • ')} (Saldo: ${this.garage.credits} CR)`;
+            bonusEl.classList.remove('hidden');
+          }
+          if (contBtn) contBtn.classList.remove('hidden');
+        });
+        choicesEl.appendChild(btn);
+      }
+    }
+
+    this._interviewOnDone = onDone;
+    modal.classList.add('active');
+  }
+
+  finishInterview() {
+    document.getElementById('screen-interview')?.classList.remove('active');
+    const cb = this._interviewOnDone;
+    this._interviewOnDone = null;
+    if (cb) cb();
+  }
+
   startCareerEvent(chapterIdx, skipIntro = false) {
     const ev = CAREER_EVENTS[chapterIdx];
     if (!ev || chapterIdx > this.career.unlockedChapter) return;
@@ -2677,8 +2850,10 @@ class TurboApexApp {
 
       document.getElementById('res-standings-wrap').classList.add('hidden');
       document.getElementById('btn-res-next').textContent = passed ? '👑 MAPA DA CARREIRA →' : '👑 VOLTAR À CARREIRA';
-      // Show 16-bit Boss Post-Race reaction dialogue before revealing Results!
-      this.openCareerDialogue(ev, passed ? 'win' : 'lose', () => this.showScreen('results'));
+      // Show 16-bit Boss Post-Race reaction -> Live TV Interview with Commentator -> Results!
+      this.openCareerDialogue(ev, passed ? 'win' : 'lose', () => {
+        this.openCareerInterview(ev, { passed, pos, tel, track, sponsor }, () => this.showScreen('results'));
+      });
       return;
     }
 

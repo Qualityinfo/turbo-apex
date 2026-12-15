@@ -2603,3 +2603,72 @@ kbd {
   cursor: default;
   opacity: 0.85;
 }
+
+/* --- Career Post-Race TV Interview Modal (Commentator + Driver) --- */
+.interview-modal {
+  border-color: #facc15;
+  box-shadow: 0 0 28px rgba(250, 204, 21, 0.22);
+}
+.interview-live-tag {
+  background: rgba(239, 68, 68, 0.2);
+  border-color: #ef4444;
+  color: #fca5a5;
+}
+.dlg-avatar.host-av {
+  border-color: #facc15;
+  background: radial-gradient(circle at 50% 35%, #2c2410, #0d1324);
+}
+.dlg-name.host-nm {
+  color: #facc15;
+}
+.interview-mic-badge {
+  background: rgba(250, 204, 21, 0.16);
+  border-color: #facc15;
+  color: #facc15;
+  font-size: 16px;
+}
+.interview-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+.interview-choice-btn {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  padding: 7px 10px;
+  border-radius: 5px;
+  border: 1.5px solid #2f4378;
+  background: rgba(12, 18, 38, 0.92);
+  color: #f8fafc;
+  font-size: 10.5px;
+  cursor: pointer;
+  transition: border-color 0.12s, background 0.12s;
+}
+.interview-choice-btn:hover {
+  border-color: #00e5ff;
+  background: rgba(18, 32, 66, 0.96);
+}
+.interview-choice-btn .choice-reward {
+  flex-shrink: 0;
+  font-size: 9.5px;
+  font-weight: 900;
+  padding: 2px 6px;
+  border-radius: 3px;
+  background: rgba(0, 229, 255, 0.14);
+  color: #00e5ff;
+}
+.interview-bonus-pill {
+  margin-top: 6px;
+  padding: 5px 10px;
+  border-radius: 4px;
+  background: rgba(50, 255, 126, 0.14);
+  border: 1px solid #32ff7e;
+  color: #32ff7e;
+  font-size: 10.5px;
+  font-weight: 900;
+  text-align: center;
+}

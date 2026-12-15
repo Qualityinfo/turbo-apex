@@ -557,6 +557,42 @@
         </div>
       </div>
 
+      <!-- 16-BIT CAREER POST-RACE TV INTERVIEW OVERLAY (Commentator + Driver) -->
+      <div id="screen-interview" class="overlay-screen modal-dim">
+        <div class="modal-box wide interview-modal">
+          <div class="dialogue-topbar">
+            <span class="step-tag interview-live-tag">🔴 AO VIVO • APEX TV ENTREVISTA</span>
+            <button id="btn-int-skip" class="diff-btn pcr-sm">PULAR >></button>
+          </div>
+
+          <div class="dialogue-faceoff">
+            <div class="dlg-fighter speaking" id="int-host-fighter">
+              <div id="int-host-avatar" class="dlg-avatar host-av"></div>
+              <span class="dlg-name host-nm">🎙️ MARCELO • APEX TV</span>
+            </div>
+
+            <div class="dlg-vs-badge interview-mic-badge">🎙️</div>
+
+            <div class="dlg-fighter" id="int-driver-fighter">
+              <div id="int-driver-avatar" class="dlg-avatar player-av"></div>
+              <span id="int-driver-name" class="dlg-name player-nm">PILOTO</span>
+            </div>
+          </div>
+
+          <div class="dialogue-box interview-box">
+            <div id="int-speaker" class="dlg-speaker" style="color:#facc15;">🎙️ MARCELO (COMENTARISTA):</div>
+            <p id="int-text" class="dlg-text"></p>
+          </div>
+
+          <div id="int-choices" class="interview-choices"></div>
+          <div id="int-bonus-pill" class="interview-bonus-pill hidden"></div>
+
+          <div class="modal-actions row" style="margin-top:4px;">
+            <button id="btn-int-continue" class="retro-btn primary hidden" style="min-width:220px;">📊 VER RESULTADOS →</button>
+          </div>
+        </div>
+      </div>
+
       <!-- PWA EASY INSTALL MODAL -->
       <div id="screen-install-help" class="overlay-screen modal-dim">
         <div class="modal-box">
