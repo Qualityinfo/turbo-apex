@@ -1,6 +1,6 @@
-// TURBO APEX 16 — PWA Service Worker v20 (Smarter Realistic AI Racecraft)
+// TURBO APEX 16 — PWA Service Worker v21 (Always-On LAN Auto-Connect & Auto-Reconnect)
 
-const CACHE_NAME = 'turbo-apex-16-pwa-v20';
+const CACHE_NAME = 'turbo-apex-16-pwa-v21';
 const CORE_ASSETS = [
   './',
   './index.html',

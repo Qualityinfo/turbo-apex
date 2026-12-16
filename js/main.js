@@ -56,7 +56,9 @@ class TurboApexApp {
     this.renderer = new GameRenderer(this.canvas, this.sprites);
     this.lan = new LanClient();
     this.lanUrl = '';
+    this._lanPollTimer = null;
     this.setupLanCallbacks();
+    this.startLanAlwaysOn();
 
     // State
     this.screen = 'title'; // 'title' | 'car' | 'track' | 'race' | 'pause' | 'results'
@@ -2822,6 +2824,9 @@ class TurboApexApp {
   }
 
   setupLanCallbacks() {
+    this.lan.onConnect = () => {
+      this.updateLanHomeBadge(true);
+    };
     this.lan.onRoomState = (room) => {
       this.renderLanRoom(room);
     };
@@ -2862,12 +2867,47 @@ class TurboApexApp {
       this.showLanStatus(message);
     };
     this.lan.onDisconnect = () => {
+      this.updateLanHomeBadge(false);
       if (this.screen === 'lan') {
-        this.showLanStatus('Conexão com o servidor LAN perdida. Verifique se o server.js está ativo.');
+        this.showLanStatus('Reconectando automaticamente à Rede Local (LAN)...');
         document.getElementById('lan-connect-view')?.classList.remove('hidden');
         document.getElementById('lan-room-view')?.classList.add('hidden');
       }
     };
+  }
+
+  async startLanAlwaysOn() {
+    const info = await this.lan.enableAlwaysOn();
+    if (info) {
+      this.lanUrl = info.url;
+      this.updateLanHomeBadge(true, info.rooms?.length || 0);
+    }
+    if (this._lanPollTimer) clearInterval(this._lanPollTimer);
+    this._lanPollTimer = setInterval(async () => {
+      if (this.screen === 'lan' && !this.lan.room) {
+        await this.refreshLanInfo();
+      } else if (this.screen === 'title' && this.lan.connected) {
+        const latest = await this.lan.fetchLanInfo();
+        if (latest) {
+          this.lanUrl = latest.url;
+          this.updateLanHomeBadge(true, latest.rooms?.length || 0);
+        }
+      }
+    }, 3000);
+  }
+
+  updateLanHomeBadge(online, roomCount = 0) {
+    const btn = document.getElementById('btn-mode-lan');
+    if (!btn) return;
+    const sub = btn.querySelector('small');
+    if (!sub) return;
+    if (online) {
+      sub.textContent = roomCount > 0 ? `🟢 ${roomCount} sala${roomCount > 1 ? 's' : ''}` : '🟢 ONLINE';
+      sub.style.color = '#4ade80';
+    } else {
+      sub.textContent = 'Wi-Fi';
+      sub.style.color = '';
+    }
   }
 
   showLanStatus(text) {

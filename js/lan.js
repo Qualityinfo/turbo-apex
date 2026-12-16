@@ -9,7 +9,10 @@ export class LanClient {
     this.lastSendTime = 0;
     this.pingMs = null;
     this._pingTimer = null;
+    this._reconnectTimer = null;
+    this.alwaysOn = false;
 
+    this.onConnect = null;
     this.onRoomState = null;
     this.onRaceStart = null;
     this.onPeerState = null;
@@ -42,7 +45,9 @@ export class LanClient {
 
         ws.onopen = () => {
           this.connected = true;
+          this.clearReconnect();
           this.startPingLoop();
+          if (this.onConnect) this.onConnect();
           resolve(true);
         };
         ws.onerror = () => {
@@ -56,6 +61,7 @@ export class LanClient {
           this.pingMs = null;
           this.stopPingLoop();
           if (this.onDisconnect) this.onDisconnect();
+          if (this.alwaysOn) this.scheduleReconnect();
         };
         ws.onmessage = (ev) => {
           try {
@@ -120,6 +126,36 @@ export class LanClient {
 
   startRace() {
     this.send({ type: 'start_race' });
+  }
+
+  async enableAlwaysOn() {
+    this.alwaysOn = true;
+    const info = await this.fetchLanInfo();
+    if (!info) return null; // Static hosting (e.g. Vercel) without local LAN server — fail quietly
+    await this.connect();
+    return info;
+  }
+
+  scheduleReconnect() {
+    if (this._reconnectTimer || this.connected) return;
+    this._reconnectTimer = setTimeout(async () => {
+      this._reconnectTimer = null;
+      if (!this.alwaysOn || this.connected) return;
+      const info = await this.fetchLanInfo();
+      if (info) {
+        const ok = await this.connect();
+        if (!ok && this.alwaysOn) this.scheduleReconnect();
+      } else if (this.alwaysOn) {
+        this.scheduleReconnect();
+      }
+    }, 3000);
+  }
+
+  clearReconnect() {
+    if (this._reconnectTimer) {
+      clearTimeout(this._reconnectTimer);
+      this._reconnectTimer = null;
+    }
   }
 
   startPingLoop() {
