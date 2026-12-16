@@ -144,7 +144,103 @@ export const PAINT_DEFS = [
     swatch: '#eab308',
     palette: { body: '#facc15', bodyDark: '#a16207', bodyLight: '#fef08a', stripe: '#111827', glass: '#090d16', spoiler: '#111827' },
   },
+  {
+    id: 'supra_orange',
+    name: 'LARANJA SUPRA',
+    price: 350,
+    swatch: '#f97316',
+    palette: { body: '#f97316', bodyDark: '#9a3412', bodyLight: '#fdba74', stripe: '#111827', glass: '#0f172a', spoiler: '#111827' },
+  },
+  {
+    id: 'sakura_pink',
+    name: 'ROSA SAKURA',
+    price: 400,
+    swatch: '#ec4899',
+    palette: { body: '#ec4899', bodyDark: '#9d174d', bodyLight: '#fbcfe8', stripe: '#ffffff', glass: '#1e1b4b', spoiler: '#ffffff' },
+  },
+  {
+    id: 'chrome_silver',
+    name: 'PRATA CROMO',
+    price: 450,
+    swatch: '#cbd5e1',
+    palette: { body: '#cbd5e1', bodyDark: '#64748b', bodyLight: '#f8fafc', stripe: '#00e5ff', glass: '#0f172a', spoiler: '#334155' },
+  },
+  {
+    id: 'gulf_blue',
+    name: 'AZUL GULF',
+    price: 500,
+    swatch: '#38bdf8',
+    palette: { body: '#38bdf8', bodyDark: '#0369a1', bodyLight: '#bae6fd', stripe: '#f97316', glass: '#0f172a', spoiler: '#f97316' },
+  },
+  {
+    id: 'lime_gt',
+    name: 'VERDE LIMA GT',
+    price: 450,
+    swatch: '#84cc16',
+    palette: { body: '#84cc16', bodyDark: '#3f6212', bodyLight: '#d9f99d', stripe: '#111827', glass: '#0f172a', spoiler: '#111827' },
+  },
+  {
+    id: 'cyber_chameleon',
+    name: 'CAMALEÃO CYBER',
+    price: 650,
+    swatch: '#06b6d4',
+    palette: { body: '#06b6d4', bodyDark: '#4c1d95', bodyLight: '#67e8f9', stripe: '#ff2e93', glass: '#0f172a', spoiler: '#ff2e93' },
+  },
 ];
+
+export const CUSTOM_VISUAL_DEFS = {
+  neon: {
+    label: '💡 NEON UNDERGLOW',
+    options: [
+      { id: 'none', name: 'Sem Neon', price: 0, color: null },
+      { id: 'cyan', name: 'Ciano', price: 250, color: '#00e5ff' },
+      { id: 'pink', name: 'Rosa Neon', price: 300, color: '#ff2e93' },
+      { id: 'green', name: 'Verde Tóquio', price: 300, color: '#32ff7e' },
+      { id: 'gold', name: 'Ouro', price: 350, color: '#facc15' },
+      { id: 'red', name: 'Vermelho Fogo', price: 300, color: '#ff3b6b' },
+      { id: 'purple', name: 'Roxo Synth', price: 350, color: '#a855f7' },
+    ],
+  },
+  wheels: {
+    label: '🛞 RODAS / CALOTAS',
+    options: [
+      { id: 'stock', name: 'Preto Racing', price: 0, color: '#242938' },
+      { id: 'gold', name: 'Ouro Rally', price: 250, color: '#facc15' },
+      { id: 'cyan', name: 'Ciano Cyber', price: 300, color: '#00e5ff' },
+      { id: 'red', name: 'Vermelho Corsa', price: 300, color: '#ef4444' },
+      { id: 'chrome', name: 'Cromado', price: 350, color: '#e2e8f0' },
+    ],
+  },
+  spoiler: {
+    label: '🪽 AEROFÓLIO',
+    options: [
+      { id: 'stock', name: 'Padrão', price: 0 },
+      { id: 'gt_high', name: 'GT Pro Alto', price: 350 },
+      { id: 'street_white', name: 'Street Branco', price: 250 },
+      { id: 'clean', name: 'Clean (Sem Asa)', price: 200 },
+    ],
+  },
+  tint: {
+    label: '🪟 PELÍCULA DE VIDRO',
+    options: [
+      { id: 'stock', name: 'Original', price: 0, color: null },
+      { id: 'dark', name: 'Fumê Escuro', price: 200, color: '#050811' },
+      { id: 'blue', name: 'Azul Espelhado', price: 250, color: '#0284c7' },
+      { id: 'gold', name: 'Dourado Racing', price: 300, color: '#ca8a04' },
+      { id: 'red', name: 'Vermelho Cyber', price: 300, color: '#be123c' },
+    ],
+  },
+  nitroFlame: {
+    label: '🔥 CHAMA DO NITRO',
+    options: [
+      { id: 'cyan', name: 'Azul Plasma', price: 0, outer: 'rgba(56, 189, 248, 0.35)', mid: 'rgba(0, 229, 255, 0.92)' },
+      { id: 'pink', name: 'Rosa Synth', price: 300, outer: 'rgba(244, 114, 182, 0.35)', mid: 'rgba(255, 46, 147, 0.92)' },
+      { id: 'green', name: 'Verde Ácido', price: 300, outer: 'rgba(74, 222, 128, 0.35)', mid: 'rgba(50, 255, 126, 0.92)' },
+      { id: 'gold', name: 'Ouro Solar', price: 350, outer: 'rgba(250, 204, 21, 0.35)', mid: 'rgba(251, 191, 36, 0.92)' },
+      { id: 'purple', name: 'Roxo Nébula', price: 350, outer: 'rgba(192, 132, 252, 0.35)', mid: 'rgba(168, 85, 247, 0.92)' },
+    ],
+  },
+};
 
 export const TIRE_COMPOUNDS = {
   soft: {
@@ -206,7 +302,7 @@ export const DEFAULT_TUNING = {
  * Returns a derived car definition with per-car garage upgrades, components, paint & fine tuning applied.
  * Strictly preserves car.maxKmh and car.physics.maxSpeed (with slight tuning aero/gear trade-offs).
  */
-export function getUpgradedCar(car, upg = {}, comps = {}, paintId = 'stock', tuning = null) {
+export function getUpgradedCar(car, upg = {}, comps = {}, paintId = 'stock', tuning = null, visuals = null) {
   const eng = upg.engine || 0;
   const trb = upg.turbo || 0;
   const tir = upg.tires || 0;
@@ -234,12 +330,31 @@ export function getUpgradedCar(car, upg = {}, comps = {}, paintId = 'stock', tun
   const brakePowerMult = 1 + brakeTune * 0.032;
 
   const paintDef = PAINT_DEFS.find((p) => p.id === paintId);
-  const palette = paintDef && paintDef.palette ? paintDef.palette : car.palette;
+  const basePalette = paintDef && paintDef.palette ? paintDef.palette : car.palette;
+  const vis = visuals || {};
+  const tintOpt = CUSTOM_VISUAL_DEFS.tint.options.find((o) => o.id === vis.tint);
+  const wheelOpt = CUSTOM_VISUAL_DEFS.wheels.options.find((o) => o.id === vis.wheels);
+  const neonOpt = CUSTOM_VISUAL_DEFS.neon.options.find((o) => o.id === vis.neon);
+  const flameOpt = CUSTOM_VISUAL_DEFS.nitroFlame.options.find((o) => o.id === vis.nitroFlame) || CUSTOM_VISUAL_DEFS.nitroFlame.options[0];
+  const palette = {
+    ...basePalette,
+    glass: tintOpt && tintOpt.color ? tintOpt.color : basePalette.glass,
+    wheelRim: wheelOpt ? wheelOpt.color : '#242938',
+    spoilerStyle: vis.spoiler || 'stock',
+    spoiler: vis.spoiler === 'street_white' ? '#f8fafc' : basePalette.spoiler,
+  };
   const extraNitroCharges = (trb >= 3 ? 1 : 0) + (trb >= 5 ? 1 : 0);
 
   return {
     ...car,
     palette,
+    visuals: {
+      neonColor: neonOpt ? neonOpt.color : null,
+      nitroFlame: flameOpt,
+      spoiler: vis.spoiler || 'stock',
+      wheels: vis.wheels || 'stock',
+      tint: vis.tint || 'stock',
+    },
     tuning: { gearRatio: gearTune, downforce: aeroTune, brakeBias: brakeTune },
     stats: {
       speed: Math.min(100, Math.max(40, car.stats.speed + Math.round((gearTune - aeroTune) * 0.6))),

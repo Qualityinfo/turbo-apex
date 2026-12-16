@@ -41,13 +41,14 @@ export function createCarSprite(palette, steer = 0, options = {}) {
     rect(ctx, 61, 20, 2, 4, '#272e3f');
   }
 
-  // Rear tires (outer tire widens slightly under cornering load)
+  // Rear tires (outer tire widens slightly under cornering load + custom wheel rim accent!)
+  const rimCol = palette.wheelRim || '#242938';
   const leftTireW = 11 + (s > 0 ? absS : 0);
   const rightTireW = 11 + (s < 0 ? absS : 0);
   rect(ctx, 8, 26, leftTireW, 11, '#11131a');
-  rect(ctx, 10, 28, 4, 7, '#242938');
+  rect(ctx, 10, 28, 4, 7, rimCol);
   rect(ctx, 60 - rightTireW, 26, rightTireW, 11, '#11131a');
-  rect(ctx, 54, 28, 4, 7, '#242938');
+  rect(ctx, 54, 28, 4, 7, rimCol);
 
   // 3/4 side-flank reveal when turning (shows shaded side door/fender on opposite side of turn)
   if (absS >= 1) {
@@ -100,11 +101,20 @@ export function createCarSprite(palette, steer = 0, options = {}) {
   rect(ctx, cabX - 4, 13, 4, 3, palette.bodyDark);
   rect(ctx, cabX + cabW, 13, 4, 3, palette.bodyDark);
 
-  // Rear spoiler (tilted slightly with cornering lean)
-  rect(ctx, rearX + 5, 14, 3, 4, '#151822');
-  rect(ctx, rearX + rearW - 8, 14, 3, 4, '#151822');
-  rect(ctx, rearX - 1, 12, rearW + 2, 3, palette.spoiler);
-  rect(ctx, rearX + 1, 12, rearW - 2, 1, palette.bodyLight);
+  // Rear spoiler (supports 'clean' = no wing, 'gt_high' = tall GT Pro wing, 'street_white' / 'stock')
+  const spStyle = palette.spoilerStyle || 'stock';
+  if (spStyle === 'gt_high') {
+    rect(ctx, rearX + 4, 9, 3, 9, '#111827');
+    rect(ctx, rearX + rearW - 7, 9, 3, 9, '#111827');
+    rect(ctx, rearX - 4, 7, rearW + 8, 3, palette.spoiler);
+    rect(ctx, rearX - 4, 6, 3, 5, palette.bodyLight);
+    rect(ctx, rearX + rearW + 1, 6, 3, 5, palette.bodyLight);
+  } else if (spStyle !== 'clean') {
+    rect(ctx, rearX + 5, 14, 3, 4, '#151822');
+    rect(ctx, rearX + rearW - 8, 14, 3, 4, '#151822');
+    rect(ctx, rearX - 1, 12, rearW + 2, 3, palette.spoiler);
+    rect(ctx, rearX + 1, 12, rearW - 2, 1, palette.bodyLight);
+  }
 
   // Tail lights (perspective-adjusted width)
   const tailColor = isBraking ? '#ff1e3c' : '#a81224';
@@ -194,19 +204,20 @@ export function createSideCarSprite(palette) {
   rect(ctx, 21, 27, 22, 12, '#090c14');
   rect(ctx, 84, 27, 22, 12, '#090c14');
 
-  // Wheels + Alloy Rims + Brake Calipers (rear & front)
+  // Wheels + Custom Alloy Rims + Brake Calipers (rear & front)
+  const sideRim = palette.wheelRim && palette.wheelRim !== '#242938' ? palette.wheelRim : '#cbd5e1';
   for (const wx of [32, 95]) {
     // Tire
     rect(ctx, wx - 9, 29, 18, 14, '#11131a');
     rect(ctx, wx - 7, 27, 14, 18, '#11131a');
     // Rim outer
-    rect(ctx, wx - 5, 31, 10, 10, '#cbd5e1');
-    rect(ctx, wx - 4, 30, 8, 12, '#cbd5e1');
+    rect(ctx, wx - 5, 31, 10, 10, sideRim);
+    rect(ctx, wx - 4, 30, 8, 12, sideRim);
     // Rim inner dark
     rect(ctx, wx - 3, 33, 6, 6, '#334155');
     // Spokes & red brake caliper
-    rect(ctx, wx - 1, 31, 2, 10, '#f8fafc');
-    rect(ctx, wx - 5, 35, 10, 2, '#f8fafc');
+    rect(ctx, wx - 1, 31, 2, 10, sideRim);
+    rect(ctx, wx - 5, 35, 10, 2, sideRim);
     rect(ctx, wx + 2, 33, 2, 3, '#ef4444');
     // Center hub
     rect(ctx, wx - 1, 35, 2, 2, '#facc15');

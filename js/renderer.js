@@ -1317,9 +1317,19 @@ export class GameRenderer {
     ctx.ellipse(cx + impShiftX * 0.7 - Math.round(roll * 3), CANVAS_HEIGHT - 12, 58 - Math.round(jackLiftPx * 0.4), 7, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Subtle asphalt light reflection under rear bumper (elongated wet sheen in rain, Nitro cyan, Drift glow, or Brake red!)
+    // Custom Garage Neon Underglow OR subtle asphalt light reflection under rear bumper!
     const isWet = !p.inTunnel && engine.weatherType === 'rain' && engine.weatherIntensity > 0.2;
     const reflRy = isWet ? 10 : 6;
+    const customNeon = engine.carDef && engine.carDef.visuals && engine.carDef.visuals.neonColor;
+    if (customNeon) {
+      ctx.save();
+      ctx.globalAlpha = isWet || engine.track.config.isNight || p.inTunnel ? 0.48 : 0.34;
+      ctx.fillStyle = customNeon;
+      ctx.beginPath();
+      ctx.ellipse(cx + impShiftX * 0.7, CANVAS_HEIGHT - 9, 58, isWet ? 11 : 8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
     if (p.nitroTimer > 0) {
       ctx.fillStyle = isWet ? 'rgba(0, 229, 255, 0.34)' : 'rgba(0, 229, 255, 0.24)';
       ctx.beginPath();
@@ -1442,23 +1452,27 @@ export class GameRenderer {
       }
     }
 
-    // Animated 3-layer Nitro plasma jet + pulsing Mach shockwave rings!
+    // Animated 3-layer Nitro plasma jet + pulsing Mach shockwave rings (uses custom Nitro Flame color!)
     if (p.nitroTimer > 0) {
+      const flameVis = (engine.carDef && engine.carDef.visuals && engine.carDef.visuals.nitroFlame) || {
+        outer: 'rgba(56, 189, 248, 0.35)',
+        mid: 'rgba(0, 229, 255, 0.90)',
+      };
       const flicker = Math.sin(this.now * 0.08) * 5;
       const coneH = Math.round(24 + flicker);
       const ringPhase = (this.now * 0.012) % 1;
       for (const baseEx of [-27, 27]) {
         const ex = baseEx + steerShift;
-        // Outer electric-blue plasma aura
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.35)';
+        // Outer plasma aura
+        ctx.fillStyle = flameVis.outer;
         ctx.beginPath();
         ctx.moveTo(ex - 11, 19);
         ctx.lineTo(ex + 11, 19);
         ctx.lineTo(ex, 20 + coneH + 6);
         ctx.closePath();
         ctx.fill();
-        // Mid cyan cone
-        ctx.fillStyle = 'rgba(0, 229, 255, 0.90)';
+        // Mid flame cone
+        ctx.fillStyle = flameVis.mid;
         ctx.beginPath();
         ctx.moveTo(ex - 8, 20);
         ctx.lineTo(ex + 8, 20);

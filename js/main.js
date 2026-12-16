@@ -14,6 +14,7 @@ import {
   UPGRADE_DEFS,
   COMPONENT_DEFS,
   PAINT_DEFS,
+  CUSTOM_VISUAL_DEFS,
   CAREER_EXCLUSIVE_TRACKS,
   CAREER_LEAGUES,
   CAREER_EVENTS,
@@ -323,6 +324,8 @@ class TurboApexApp {
           ownedPaints,
           unlockedCars: unlocked,
           tuning: saved.tuning || {},
+          visuals: saved.visuals || {},
+          ownedVisuals: saved.ownedVisuals || {},
         };
       }
     } catch {
@@ -336,7 +339,17 @@ class TurboApexApp {
       ownedPaints: ['stock'],
       unlockedCars: defaultUnlocked,
       tuning: {},
+      visuals: {},
+      ownedVisuals: {},
     };
+  }
+
+  getCarVisuals(carId) {
+    if (!this.garage.visuals) this.garage.visuals = {};
+    if (!this.garage.visuals[carId]) {
+      this.garage.visuals[carId] = { neon: 'none', wheels: 'stock', spoiler: 'stock', tint: 'stock', nitroFlame: 'cyan' };
+    }
+    return this.garage.visuals[carId];
   }
 
   getCarTuning(carId) {
@@ -353,7 +366,8 @@ class TurboApexApp {
       this.garage.upgrades[car.id] || {},
       this.garage.components[car.id] || {},
       this.garage.activePaints[car.id] || 'stock',
-      this.getCarTuning(car.id)
+      this.getCarTuning(car.id),
+      this.getCarVisuals(car.id)
     );
   }
 
@@ -676,7 +690,50 @@ class TurboApexApp {
       return;
     }
 
-    // TAB 5: SETUP / TUNING FINO (Relação de Marchas, Asa / Downforce, Pressão de Freio)
+    // TAB 5: ESTILO (Neon Underglow, Rodas, Aerofólio, Película de Vidro, Chama do Nitro!)
+    if (this.garageTab === 'style') {
+      const carVis = this.getCarVisuals(rawCar.id);
+      if (!this.garage.ownedVisuals) this.garage.ownedVisuals = {};
+      for (const [catKey, catDef] of Object.entries(CUSTOM_VISUAL_DEFS)) {
+        const card = document.createElement('div');
+        card.className = 'style-cat-card';
+        card.innerHTML = `<div class="style-cat-title">${catDef.label}</div>`;
+        const row = document.createElement('div');
+        row.className = 'style-opt-row';
+        const ownedArr = this.garage.ownedVisuals[catKey] || [];
+        for (const opt of catDef.options) {
+          const owned = opt.price === 0 || ownedArr.includes(opt.id);
+          const isActive = (carVis[catKey] || catDef.options[0].id) === opt.id;
+          const btn = document.createElement('button');
+          btn.className = `style-opt-btn ${isActive ? 'active' : ''}`;
+          const dotColor = opt.color || opt.mid || null;
+          const dotHtml = dotColor ? `<span class="style-dot" style="background:${dotColor}"></span>` : '';
+          btn.innerHTML = `${dotHtml}${isActive ? '✓ ' : ''}${opt.name}${!owned ? ` (${opt.price} CR)` : ''}`;
+          btn.disabled = !owned && this.garage.credits < opt.price;
+          btn.addEventListener('click', () => {
+            if (!owned) {
+              if (this.garage.credits < opt.price) return;
+              this.garage.credits -= opt.price;
+              if (!this.garage.ownedVisuals[catKey]) this.garage.ownedVisuals[catKey] = [];
+              this.garage.ownedVisuals[catKey].push(opt.id);
+            }
+            carVis[catKey] = opt.id;
+            this.saveGarage();
+            this.syncCarSprites(rawCar);
+            this.audio.playBoost(1.18);
+            this.renderGarage();
+            this.renderTitleShowcase();
+            this.renderCarCards();
+          });
+          row.appendChild(btn);
+        }
+        card.appendChild(row);
+        contentEl.appendChild(card);
+      }
+      return;
+    }
+
+    // TAB 6: SETUP / TUNING FINO (Relação de Marchas, Asa / Downforce, Pressão de Freio)
     if (this.garageTab === 'tuning') {
       const tuning = this.getCarTuning(rawCar.id);
       const stack = document.createElement('div');

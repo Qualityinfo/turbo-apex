@@ -1,6 +1,6 @@
-// TURBO APEX 16 — PWA Service Worker v13 (Career Menu 2.0)
+// TURBO APEX 16 — PWA Service Worker v14 (Expanded Car Customization)
 
-const CACHE_NAME = 'turbo-apex-16-pwa-v13';
+const CACHE_NAME = 'turbo-apex-16-pwa-v14';
 const CORE_ASSETS = [
   './',
   './index.html',
