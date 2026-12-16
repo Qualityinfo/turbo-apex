@@ -55,6 +55,8 @@ class TurboApexApp {
     this.sprites = buildSpriteBank(CARS, AI_DRIVERS);
     this.engine = new RaceEngine(this.audio);
     this.openWorld = new OpenWorldEngine(this.audio, {
+      sprites: this.sprites,
+      getCarId: () => (CARS[this.selectedCarIdx] || CARS[0]).id,
       onAddCredits: (amt) => {
         this.garage.credits += amt;
         this.saveGarage();

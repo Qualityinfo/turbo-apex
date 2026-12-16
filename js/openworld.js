@@ -5,6 +5,7 @@
 // visual/functional progression + Advanced GPS, and dynamic events (Accidents, Rivals, Weather, Police).
 
 import { CANVAS_WIDTH, CANVAS_HEIGHT } from './config.js';
+import { createPlayerCarSpriteSet } from './sprites.js';
 
 export const OW_SHOP_ITEMS = {
   visual: [
@@ -112,11 +113,13 @@ export class OpenWorldEngine {
   constructor(audio, callbacks = {}) {
     this.audio = audio;
     this.sprites = callbacks.sprites || null;
+    this.getCarId = callbacks.getCarId || (() => 'blaze');
     this.onAddCredits = callbacks.onAddCredits || (() => {});
     this.onSaveState = callbacks.onSaveState || (() => {});
     this.isMobile = false;
     this.now = 0;
     this._drawList = [];
+    this._customPaintCache = {};
 
     this.state = {
       visual: { paint: '#ef233c', neon: 'none', smoke: '#e2e8f0', wheels: 'stock', spoiler: 'none' },
@@ -966,14 +969,24 @@ export class OpenWorldEngine {
     if (!p.inTunnel && !isRain) {
       const sunX = (((320 - yawShift) % 960) + 960) % 960 - 160;
       if (sunX > -60 && sunX < CANVAS_WIDTH + 60) {
+        const sunY = isSunset ? HORIZON_Y - 26 : 52;
+        const sunR = isSunset ? 28 : 20;
         ctx.fillStyle = isNight ? 'rgba(226, 232, 240, 0.22)' : isSunset ? 'rgba(253, 224, 71, 0.25)' : 'rgba(254, 249, 195, 0.22)';
         ctx.beginPath();
-        ctx.arc(sunX, isSunset ? HORIZON_Y - 26 : 52, isSunset ? 42 : 32, 0, Math.PI * 2);
+        ctx.arc(sunX, sunY, sunR + 14, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = isNight ? '#f8fafc' : isSunset ? '#fde047' : '#fef9c3';
         ctx.beginPath();
-        ctx.arc(sunX, isSunset ? HORIZON_Y - 26 : 52, isSunset ? 28 : 19, 0, Math.PI * 2);
+        ctx.arc(sunX, sunY, sunR, 0, Math.PI * 2);
         ctx.fill();
+        // Retro 16-bit OutRun sun scan-slits matching normal race tracks!
+        if (!isNight) {
+          ctx.fillStyle = isSunset ? '#b83254' : '#38bdf8';
+          for (let s = 1; s <= 4; s++) {
+            const sy = Math.round(sunY + s * 4.5);
+            if (sy < sunY + sunR) ctx.fillRect(Math.round(sunX - sunR), sy, sunR * 2, Math.max(1, Math.floor(s * 0.7)));
+          }
+        }
       }
     }
     // Distant mountain / neon skyline silhouette
@@ -1032,21 +1045,24 @@ export class OpenWorldEngine {
       const p4 = this.projectWorld(seg.x4, seg.y4, seg.z, camX, camY, camZ, cosA, sinA);
       if (!p1 || !p2 || !p3 || !p4) continue;
 
+      const alt = i % 2 === 0;
+      const roadLight = isRain ? '#263246' : '#3b4459';
+      const roadDark = isRain ? '#1d2638' : '#2e364a';
       const col = seg.kind === 'overpass'
-        ? '#475569'
+        ? (alt ? '#526078' : '#445168')
         : seg.kind === 'tunnel'
-        ? '#111827'
+        ? (alt ? '#151c2c' : '#0f1522')
         : seg.kind === 'shortcut'
-        ? (hasAdvGps ? '#4c4620' : '#374151')
-        : roadCol;
-      const stroke = seg.kind === 'overpass'
-        ? '#cbd5e1'
+        ? (hasAdvGps ? (alt ? '#544e24' : '#443f1c') : (alt ? '#3e475c' : '#333b4e'))
+        : (alt ? roadLight : roadDark);
+      const curbCol = seg.kind === 'overpass'
+        ? (alt ? '#e2e8f0' : '#94a3b8')
         : (seg.kind === 'shortcut' || seg.kind === 'tunnel') && hasAdvGps
         ? '#facc15'
-        : seg.kind === 'road' && fwd < 480
-        ? '#64748b'
+        : seg.kind === 'road' && fwd < 560
+        ? (alt ? '#ef4444' : '#f8fafc')
         : null;
-      this.drawSafePoly(ctx, [p1, p2, p3, p4], col, stroke);
+      this.drawSafePoly(ctx, [p1, p2, p3, p4], col, curbCol);
 
       // Center yellow lane stripe on main avenues
       if (seg.kind === 'road' && fwd < 520) {
@@ -1178,17 +1194,37 @@ export class OpenWorldEngine {
         ctx.fillStyle = 'rgba(0,0,0,0.34)';
         ctx.fillRect(Math.round(sx - cw * 0.48), Math.round(sy - ch * 0.12), Math.round(cw * 0.96), Math.max(3, Math.round(ch * 0.16)));
 
-        // Draw 16-bit car sprite if available, or crisp 3D retro car body!
-        if (item.type === 'cop') {
+        // Draw authentic 16-bit pixel-art car sprites from the main SpriteBank!
+        const aiSprites = this.sprites && this.sprites.aiCars;
+        if (aiSprites && aiSprites.length > 0) {
+          const spSet = item.type === 'cop'
+            ? aiSprites[2 % aiSprites.length]
+            : item.type === 'rival'
+            ? aiSprites[aiSprites.length - 1]
+            : aiSprites[(obj.id || 0) % aiSprites.length];
+          const carImg = spSet.normal[0];
+          const sprW = Math.max(16, Math.min(200, cw * 1.25));
+          const sprH = sprW * (carImg.height / carImg.width);
+          ctx.imageSmoothingEnabled = false;
+          ctx.drawImage(carImg, Math.round(sx - sprW * 0.5), Math.round(sy - sprH), Math.round(sprW), Math.round(sprH));
+          if (item.type === 'cop') {
+            const siren = obj.sirenPhase || 0;
+            const lw = Math.max(4, Math.round(sprW * 0.18));
+            const lh = Math.max(3, Math.round(sprH * 0.12));
+            ctx.fillStyle = Math.floor(siren) % 2 === 0 ? '#ef4444' : '#38bdf8';
+            ctx.fillRect(Math.round(sx - lw), Math.round(sy - sprH - lh + 2), lw, lh);
+            ctx.fillStyle = Math.floor(siren) % 2 === 0 ? '#38bdf8' : '#ef4444';
+            ctx.fillRect(Math.round(sx), Math.round(sy - sprH - lh + 2), lw, lh);
+          } else if (item.type === 'rival') {
+            ctx.font = 'bold 10px monospace';
+            ctx.textAlign = 'center';
+            ctx.fillStyle = '#ff2e93';
+            ctx.fillText('🏁 RIVAL!', Math.round(sx), Math.round(sy - sprH - 6));
+          }
+        } else if (item.type === 'cop') {
           this.drawRetroCar3D(ctx, sx, sy, cw, ch, '#0f172a', '#ffffff', true, obj.sirenPhase || 0);
-        } else if (item.type === 'rival') {
-          this.drawRetroCar3D(ctx, sx, sy, cw, ch, '#ff2e93', '#facc15', false, 0);
-          ctx.font = 'bold 10px monospace';
-          ctx.textAlign = 'center';
-          ctx.fillStyle = '#ff2e93';
-          ctx.fillText('🏁 RIVAL!', sx, sy - ch - 6);
         } else {
-          this.drawRetroCar3D(ctx, sx, sy, cw, ch, obj.color, '#1e293b', false, 0);
+          this.drawRetroCar3D(ctx, sx, sy, cw, ch, obj.color || '#ff2e93', '#1e293b', false, 0);
         }
       } else if (item.type === 'marker' || item.type === 'dest' || item.type === 'secret') {
         const x = item.type === 'dest' ? item.obj.targetX : item.obj.x;
@@ -1399,55 +1435,55 @@ export class OpenWorldEngine {
     const sc = pr.scale;
     const sx = Math.round(clampCoord(pr.sx, -200, CANVAS_WIDTH + 200));
     const sy = Math.round(clampCoord(pr.sy, -200, CANVAS_HEIGHT + 200));
-    const sz = Math.max(6, Math.min(110, sc * 28));
+    const sz = Math.max(8, Math.min(130, sc * 34));
+    const spProps = this.sprites && this.sprites.props;
 
-    if (prp.kind === 'pine') {
-      ctx.fillStyle = '#5c3a21';
-      ctx.fillRect(sx - Math.max(2, sz * 0.1), sy - sz * 0.35, Math.max(4, sz * 0.2), sz * 0.35);
-      ctx.fillStyle = '#15803d';
-      ctx.beginPath();
-      ctx.moveTo(sx, sy - sz * 1.45);
-      ctx.lineTo(sx + sz * 0.55, sy - sz * 0.30);
-      ctx.lineTo(sx - sz * 0.55, sy - sz * 0.30);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = '#22c55e';
-      ctx.beginPath();
-      ctx.moveTo(sx, sy - sz * 1.55);
-      ctx.lineTo(sx + sz * 0.42, sy - sz * 0.72);
-      ctx.lineTo(sx - sz * 0.42, sy - sz * 0.72);
-      ctx.closePath();
-      ctx.fill();
-    } else if (prp.kind === 'palm') {
-      ctx.fillStyle = '#92400e';
-      ctx.fillRect(sx - Math.max(2, sz * 0.08), sy - sz * 1.25, Math.max(3, sz * 0.16), sz * 1.25);
-      ctx.fillStyle = '#16a34a';
-      ctx.fillRect(sx - sz * 0.6, sy - sz * 1.32, sz * 1.2, Math.max(4, sz * 0.18));
-      ctx.fillRect(sx - sz * 0.45, sy - sz * 1.45, sz * 0.9, Math.max(3, sz * 0.14));
-    } else if (prp.kind === 'container') {
+    // Use authentic 16-bit pixel-art prop sprites from the main game!
+    if (spProps) {
+      ctx.imageSmoothingEnabled = false;
+      if (prp.kind === 'pine' && spProps.pine) {
+        const img = spProps.pine;
+        const h = sz * 1.8;
+        const w = h * (img.width / img.height);
+        ctx.drawImage(img, Math.round(sx - w * 0.5), Math.round(sy - h), Math.round(w), Math.round(h));
+        return;
+      }
+      if (prp.kind === 'palm' && spProps.palm) {
+        const img = spProps.palm;
+        const h = sz * 1.9;
+        const w = h * (img.width / img.height);
+        ctx.drawImage(img, Math.round(sx - w * 0.5), Math.round(sy - h), Math.round(w), Math.round(h));
+        return;
+      }
+      if (prp.kind === 'lamp' && spProps.lamp) {
+        const img = spProps.lamp;
+        const h = sz * 1.75;
+        const w = h * (img.width / img.height);
+        ctx.drawImage(img, Math.round(sx - w * 0.5), Math.round(sy - h), Math.round(w), Math.round(h));
+        if (isDark && sz >= 12) {
+          ctx.fillStyle = 'rgba(254, 240, 138, 0.24)';
+          ctx.beginPath();
+          ctx.arc(sx, sy - h + 6, Math.min(26, sz * 0.6), 0, Math.PI * 2);
+          ctx.fill();
+        }
+        return;
+      }
+      if (prp.kind === 'totem' && spProps.billboard_neon) {
+        const img = spProps.billboard_neon;
+        const h = sz * 1.5;
+        const w = h * (img.width / img.height);
+        ctx.drawImage(img, Math.round(sx - w * 0.5), Math.round(sy - h), Math.round(w), Math.round(h));
+        return;
+      }
+    }
+
+    if (prp.kind === 'container') {
       const cw = sz * 1.35;
       const ch = sz * 0.7;
       ctx.fillStyle = prp.col;
       ctx.fillRect(sx - cw / 2, sy - ch, cw, ch);
       ctx.fillStyle = 'rgba(0,0,0,0.28)';
       ctx.fillRect(sx + cw * 0.28, sy - ch, cw * 0.22, ch);
-    } else if (prp.kind === 'totem') {
-      ctx.fillStyle = '#0f172a';
-      ctx.fillRect(sx - sz * 0.22, sy - sz * 1.35, sz * 0.44, sz * 1.35);
-      ctx.fillStyle = prp.col;
-      ctx.fillRect(sx - sz * 0.16, sy - sz * 1.25, sz * 0.32, sz * 0.95);
-    } else if (prp.kind === 'lamp') {
-      const lh = sz * 1.4;
-      ctx.fillStyle = '#64748b';
-      ctx.fillRect(sx - 1, sy - lh, 3, lh);
-      ctx.fillStyle = isDark ? '#fef08a' : '#cbd5e1';
-      ctx.fillRect(sx - 4, sy - lh, 8, 3);
-      if (isDark && sz >= 12) {
-        ctx.fillStyle = 'rgba(254, 240, 138, 0.22)';
-        ctx.beginPath();
-        ctx.arc(sx, sy - lh + 2, Math.min(24, sz * 0.55), 0, Math.PI * 2);
-        ctx.fill();
-      }
     }
   }
 
@@ -1505,6 +1541,29 @@ export class OpenWorldEngine {
     }
   }
 
+  getPlayerSpriteSet16Bit() {
+    const paint = this.state.visual.paint;
+    // Use player's exact Garage 16-bit car sprite when stock paint, or generate matching 16-bit pixel-art sprite for Open World paint!
+    if (paint === '#ef233c' && this.sprites && this.sprites.playerCars) {
+      const cid = this.getCarId();
+      if (this.sprites.playerCars[cid]) return this.sprites.playerCars[cid];
+    }
+    if (typeof document !== 'undefined') {
+      if (!this._customPaintCache[paint]) {
+        this._customPaintCache[paint] = createPlayerCarSpriteSet({
+          body: paint || '#ef233c',
+          bodyDark: '#1e293b',
+          bodyLight: '#ffffff',
+          stripe: '#facc15',
+          glass: '#0f172a',
+          spoiler: '#111827',
+        });
+      }
+      return this._customPaintCache[paint];
+    }
+    return null;
+  }
+
   renderChasePlayerCar(ctx, isRain = false) {
     const p = this.player;
     const vis = this.state.visual;
@@ -1550,81 +1609,49 @@ export class OpenWorldEngine {
 
     ctx.save();
     ctx.translate(cx, cy);
-    ctx.rotate(p.steer * 0.055 + (p.drifting ? p.driftDir * 0.06 : 0));
+    ctx.rotate(p.steer * 0.048 + (p.drifting ? p.driftDir * 0.055 : 0));
 
-    // Rear wheels with animated spinning rubber treads!
-    const rimCol = vis.wheels === 'gold' ? '#facc15' : vis.wheels === 'cyan' ? '#00e5ff' : '#475569';
-    ctx.fillStyle = '#0f172a';
-    ctx.fillRect(-52, 8, 20, 28);
-    ctx.fillRect(32, 8, 20, 28);
-    if (p.speed > 20) {
-      const trPh = ((this.now * p.speed * 0.00004) % 1);
-      ctx.fillStyle = 'rgba(148, 163, 184, 0.35)';
-      ctx.fillRect(-50, Math.round(10 + trPh * 20), 16, 2);
-      ctx.fillRect(34, Math.round(10 + trPh * 20), 16, 2);
-    }
-    ctx.fillStyle = rimCol;
-    ctx.fillRect(-48, 16, 12, 6);
-    ctx.fillRect(36, 16, 12, 6);
-
-    // Wide 16-bit Rear Body with top highlight & lower bumper shading!
-    ctx.fillStyle = vis.paint || '#ef233c';
-    ctx.fillRect(-50, -14, 100, 34);
-    ctx.fillStyle = 'rgba(255,255,255,0.22)';
-    ctx.fillRect(-48, -14, 96, 4);
-    ctx.fillStyle = 'rgba(0,0,0,0.26)';
-    ctx.fillRect(-50, 8, 100, 12);
-    // License plate "APEX 16"
-    ctx.fillStyle = '#facc15';
-    ctx.fillRect(-12, 4, 24, 9);
-    ctx.fillStyle = '#0f172a';
-    ctx.fillRect(-9, 7, 18, 3);
-
-    // Cabin & Reflective Rear Windshield
-    ctx.fillStyle = vis.paint || '#ef233c';
-    ctx.fillRect(-34, -34, 68, 22);
-    ctx.fillStyle = '#0f172a';
-    ctx.fillRect(-28, -30, 56, 16);
-    ctx.fillStyle = 'rgba(125, 211, 252, 0.35)';
-    ctx.fillRect(-24, -28, 24, 5);
-
-    // Custom Spoiler
-    if (vis.spoiler === 'street' || vis.spoiler === 'gt') {
-      ctx.fillStyle = vis.spoiler === 'gt' ? '#111827' : '#f8fafc';
-      ctx.fillRect(-46, -24, 92, 6);
-      ctx.fillRect(-34, -18, 5, 8);
-      ctx.fillRect(29, -18, 5, 8);
+    // Authentic 16-bit Pixel-Art Player Car Sprite (exact same style & 3/4 turn states as Normal Modes!)
+    const spSet = this.getPlayerSpriteSet16Bit();
+    if (spSet) {
+      const mode = p.nitroActive ? 'nitro' : p.braking ? 'brake' : 'normal';
+      const vSteer = p.drifting
+        ? (p.driftDir || 1) * 2
+        : Math.abs(p.steer) < 0.16
+        ? 0
+        : Math.abs(p.steer) < 0.58
+        ? Math.sign(p.steer)
+        : Math.sign(p.steer) * 2;
+      const sprite = spSet[mode][vSteer] || spSet.normal[0];
+      const w = 148;
+      const h = Math.round((sprite.height / sprite.width) * w);
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(sprite, -w / 2, -h / 2, w, h);
     }
 
-    // Taillights & OutRun Horizontal Brake Flares!
-    ctx.fillStyle = p.braking ? '#ff1e42' : '#dc2626';
-    ctx.fillRect(-44, -4, 20, 8);
-    ctx.fillRect(24, -4, 20, 8);
+    // OutRun Horizontal Brake Flares!
     if (p.braking) {
-      ctx.fillStyle = 'rgba(255, 30, 66, 0.45)';
+      ctx.fillStyle = 'rgba(255, 30, 66, 0.42)';
       ctx.beginPath();
-      ctx.arc(-34, 0, 12, 0, Math.PI * 2);
-      ctx.arc(34, 0, 12, 0, Math.PI * 2);
+      ctx.arc(-34, 4, 11, 0, Math.PI * 2);
+      ctx.arc(34, 4, 11, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = 'rgba(255, 110, 130, 0.65)';
-      ctx.fillRect(-56, -1, 36, 2);
-      ctx.fillRect(20, -1, 36, 2);
+      ctx.fillRect(-52, 3, 34, 2);
+      ctx.fillRect(18, 3, 34, 2);
     }
 
-    // Dual Exhaust & 3-Layer Nitro Mach Afterburner Flames!
-    ctx.fillStyle = '#334155';
-    ctx.fillRect(-26, 16, 10, 6);
-    ctx.fillRect(16, 16, 10, 6);
+    // 3-Layer Nitro Mach Afterburner Flames!
     if (p.nitroActive) {
-      const fLen = 20 + Math.sin(this.now * 0.08) * 6;
+      const fLen = 22 + Math.sin(this.now * 0.08) * 6;
       const ringPh = (this.now * 0.015) % 1;
-      for (const ex of [-21, 21]) {
+      for (const ex of [-27, 27]) {
         ctx.fillStyle = '#00e5ff';
-        ctx.fillRect(ex - 5, 20, 10, fLen);
+        ctx.fillRect(ex - 5, 22, 10, fLen);
         ctx.fillStyle = '#ffffff';
-        ctx.fillRect(ex - 2, 20, 4, fLen * 0.65);
+        ctx.fillRect(ex - 2, 22, 4, fLen * 0.65);
         ctx.fillStyle = 'rgba(224, 242, 254, 0.85)';
-        ctx.fillRect(ex - 6, Math.round(22 + ringPh * fLen), 12, 2);
+        ctx.fillRect(ex - 6, Math.round(24 + ringPh * fLen), 12, 2);
       }
     }
 

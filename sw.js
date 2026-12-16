@@ -1,6 +1,6 @@
-// TURBO APEX 16 — PWA Service Worker v9 (Open World Graphics Upgrade)
+// TURBO APEX 16 — PWA Service Worker v10 (16-Bit Pixel-Art Open World Build)
 
-const CACHE_NAME = 'turbo-apex-16-pwa-v9';
+const CACHE_NAME = 'turbo-apex-16-pwa-v10';
 const CORE_ASSETS = [
   './',
   './index.html',
