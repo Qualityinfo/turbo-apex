@@ -441,6 +441,11 @@ class TurboApexApp {
     prevEl.appendChild(createSideCarSprite(effectiveCar.palette));
     document.getElementById('garage-car-name').textContent = rawCar.name;
     document.getElementById('garage-car-limit').textContent = `LIMITE: ${rawCar.maxKmh} KM/H`;
+    const carPanelEl = document.querySelector('#screen-garage .garage-car-panel');
+    if (carPanelEl) {
+      const neonCol = effectiveCar.visuals && effectiveCar.visuals.neonColor;
+      carPanelEl.style.setProperty('--garage-neon-glow', neonCol ? `${neonCol}55` : 'rgba(0, 229, 255, 0.18)');
+    }
 
     const statHtml = (label, val) => `
       <div class="stat-row">
