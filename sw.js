@@ -1,6 +1,6 @@
-// TURBO APEX 16 — PWA Service Worker v25 (1/4-Mile Drag Racing Mode + 3 Exclusive Drag Strips)
+// TURBO APEX 16 — PWA Service Worker v26 (Polished Broadcast Championship Hub UI)
 
-const CACHE_NAME = 'turbo-apex-16-pwa-v25';
+const CACHE_NAME = 'turbo-apex-16-pwa-v26';
 const CORE_ASSETS = [
   './',
   './index.html',

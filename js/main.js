@@ -2903,7 +2903,7 @@ class TurboApexApp {
     const prevRanks = this.champState.prevRanks || {};
 
     const titleEl = document.getElementById('champ-hub-title');
-    if (titleEl) titleEl.textContent = `🏆 CAMPEONATO — ETAPA ${round + 1}/${TRACKS.length}`;
+    if (titleEl) titleEl.textContent = `CAMPEONATO — ETAPA ${round + 1}/${TRACKS.length}`;
 
     document.getElementById('champ-final-badge')?.classList.toggle('hidden', !isFinal);
     const streakEl = document.getElementById('champ-streak-badge');
@@ -2913,6 +2913,22 @@ class TurboApexApp {
       streakEl.textContent = `🔥 ${st} PÓDIOS SEGUIDOS`;
     }
 
+    // Visual 6-stage season progress stepper
+    const stepperEl = document.getElementById('champ-stepper');
+    if (stepperEl) {
+      stepperEl.innerHTML = TRACKS.map((tr, i) => {
+        const cls = i < round ? 'done' : i === round ? 'current' : '';
+        const isLast = i === TRACKS.length - 1;
+        const badge = i < round ? '✓' : isLast ? '⚡ 2×' : `E${i + 1}`;
+        const shortName = tr.name.split(' ')[0];
+        return `<div class="champ-step ${cls} ${isLast ? 'final-step' : ''}">
+          <b>${badge}</b>
+          <span>${this.escapeHtml(shortName)}</span>
+        </div>`;
+      }).join('');
+    }
+
+    const maxPts = Math.max(1, sorted[0] ? sorted[0][1] : 1);
     const listEl = document.getElementById('champ-standings-list');
     if (listEl) {
       listEl.innerHTML = sorted
@@ -2927,13 +2943,29 @@ class TurboApexApp {
                 : rank > prev
                   ? `<span class="delta-down">▼${rank - prev}</span>`
                   : '<span class="delta-eq">•</span>';
-          const crown = idx === 0 && pts > 0 ? '👑 ' : '';
-          return `<div class="champ-row ${name === 'VOCÊ' ? 'is-player' : ''}">
-            <span>${rank}. ${crown}${this.escapeHtml(name)} ${deltaHtml}</span>
+          const medal = idx === 0 && pts > 0 ? '👑 ' : idx === 0 ? '🥇 ' : idx === 1 ? '🥈 ' : idx === 2 ? '🥉 ' : '';
+          const barW = pts > 0 ? Math.max(6, Math.round((pts / maxPts) * 100)) : 0;
+          const rankCls = rank <= 3 ? `rank-${rank}` : '';
+          return `<div class="champ-row ${rankCls} ${name === 'VOCÊ' ? 'is-player' : ''}">
+            <span>${rank}. ${medal}${this.escapeHtml(name)} ${deltaHtml}</span>
             <span style="color:#ffcc00">${pts} PTS</span>
+            <div class="champ-pts-bar" style="width:${barW}%"></div>
           </div>`;
         })
         .join('');
+    }
+
+    // Panoramic Track Banner with real track sky/ground/road colors + Player Car Sprite!
+    const bannerEl = document.getElementById('champ-track-banner');
+    if (bannerEl) {
+      bannerEl.style.background = `linear-gradient(180deg, ${track.skyTop} 0%, ${track.skyBot} 56%, ${track.groundLight} 58%, ${track.roadDark} 100%)`;
+    }
+    const carPrevEl = document.getElementById('champ-car-preview');
+    if (carPrevEl) {
+      const rawCar = CARS[this.selectedCarIdx] || CARS[0];
+      const confCar = this.getConfiguredCar(rawCar);
+      carPrevEl.innerHTML = '';
+      carPrevEl.appendChild(createSideCarSprite(confCar.palette));
     }
 
     const trackNameEl = document.getElementById('champ-next-track-name');
@@ -2941,7 +2973,7 @@ class TurboApexApp {
 
     const diffLabel = (DIFFICULTIES[this.selectedDifficultyIdx] || DIFFICULTIES[1]).label;
     const metaEl = document.getElementById('champ-stage-meta');
-    if (metaEl) metaEl.textContent = `${track.region} • ${this.selectedLaps} Voltas • ${diffLabel}`;
+    if (metaEl) metaEl.textContent = `${track.region.toUpperCase()} • ${this.selectedLaps}V • ${diffLabel}`;
 
     // Classification Grid position (Round 1 = P7, Round 2+ = Championship Standing!)
     const gridPos = round === 0 ? sorted.length : Math.max(1, sorted.findIndex(([n]) => n === 'VOCÊ') + 1);

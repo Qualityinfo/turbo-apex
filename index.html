@@ -287,47 +287,55 @@
       </div>
 
       <!-- CHAMPIONSHIP SEASON HUB SCREEN -->
-      <div id="screen-champ-hub" class="overlay-screen">
-        <div class="garage-header">
-          <div>
-            <span class="step-tag" id="champ-season-tag">TEMPORADA OFICIAL • SALVA AUTOMATICAMENTE</span>
-            <h2 id="champ-hub-title">🏆 CAMPEONATO — ETAPA 1/6</h2>
+      <div id="screen-champ-hub" class="overlay-screen champ-hub-screen">
+        <div class="champ-topbar">
+          <div class="champ-title-block">
+            <span class="step-tag" id="champ-season-tag">🏆 TEMPORADA OFICIAL • AUTO-SAVE ATIVO</span>
+            <h2 id="champ-hub-title">CAMPEONATO — ETAPA 1/6</h2>
           </div>
-          <div style="display:flex;gap:8px;align-items:center;">
-            <span id="champ-final-badge" class="car-speed-badge hidden" style="border-color:#ff3b6b;color:#ff3b6b;">⚡ FINAL: 2× PONTOS!</span>
-            <span id="champ-streak-badge" class="car-speed-badge hidden" style="border-color:#32ff7e;color:#32ff7e;">🔥 0 PÓDIOS</span>
+          <div class="champ-top-badges">
+            <span id="champ-final-badge" class="champ-pill-glow final-pill hidden">⚡ GRANDE FINAL • 2× PONTOS</span>
+            <span id="champ-streak-badge" class="champ-pill-glow streak-pill hidden">🔥 0 PÓDIOS</span>
           </div>
         </div>
 
+        <!-- Visual 6-Stage Season Stepper -->
+        <div id="champ-stepper" class="champ-stepper"></div>
+
         <div class="champ-hub-grid">
-          <!-- Left: Live Championship Standings -->
-          <div class="lan-box champ-standings-box">
-            <div class="lan-box-head">
+          <!-- Left: Live Championship Standings with Podium Colors & Point Bars -->
+          <div class="champ-panel champ-standings-box">
+            <div class="champ-panel-head">
               <h3>🏆 CLASSIFICAÇÃO GERAL</h3>
               <span id="champ-fastest-badge" class="car-speed-badge">⚡ VR: +2 PTS</span>
             </div>
             <div id="champ-standings-list" class="champ-standings-list"></div>
           </div>
 
-          <!-- Right: Next Stage Briefing, Weather Forecast, Grid Position & Tire Picker -->
-          <div class="lan-box champ-stage-box">
-            <div class="lan-box-head">
-              <h3 id="champ-next-track-name">SUNSET COAST</h3>
-              <span id="champ-grid-pos-badge" class="car-speed-badge">🏁 GRID: P7</span>
+          <!-- Right: Panoramic Track Banner, Car Preview, Weather Forecast & Tire Strategy -->
+          <div class="champ-panel champ-stage-box">
+            <div id="champ-track-banner" class="champ-track-banner">
+              <div class="champ-banner-top">
+                <span id="champ-stage-meta" class="champ-banner-sub">PRAIA TROPICAL • 3 VOLTAS • MÉDIO</span>
+                <span id="champ-grid-pos-badge" class="champ-grid-pill">🏁 GRID: P7</span>
+              </div>
+              <div class="champ-banner-main">
+                <h3 id="champ-next-track-name">1. SUNSET COAST</h3>
+                <div id="champ-car-preview" class="champ-car-preview"></div>
+              </div>
             </div>
-            <div id="champ-stage-meta" class="champ-stage-meta">Praia Tropical • 3 Voltas • Médio</div>
 
             <div id="champ-forecast-card" class="champ-forecast-card">
               <span id="champ-forecast-ico" class="champ-forecast-ico">☀️</span>
-              <div>
+              <div class="champ-forecast-copy">
                 <b id="champ-forecast-title">SOL SECO</b>
                 <div id="champ-forecast-desc">Pista seca — pneus Macio ou Médio rendem melhor!</div>
               </div>
             </div>
 
             <div class="champ-tire-section">
-              <span class="pcr-mini-label">ESTRATÉGIA DE PNEU NO GRID:</span>
-              <div class="diff-buttons" id="champ-compound-buttons">
+              <span class="pcr-mini-label">🛞 COMPOSTO DE PNEU PARA A LARGADA:</span>
+              <div class="diff-buttons champ-tire-btns" id="champ-compound-buttons">
                 <button class="diff-btn pcr-sm comp-soft" data-compound="soft">MACIO</button>
                 <button class="diff-btn pcr-sm comp-medium active" data-compound="medium">MÉDIO</button>
                 <button class="diff-btn pcr-sm comp-hard" data-compound="hard">DURO</button>
@@ -336,9 +344,10 @@
             </div>
 
             <div class="champ-rules-mini">
-              <span>⚡ Volta Rápida: <b>+2 PTS</b></span>
-              <span>🔥 2+ Pódios: <b>+1 PT &amp; Bônus CR</b></span>
-              <span>🏆 Etapa 6: <b>2× PONTOS</b></span>
+              <span>⚡ Volta Rápida <b>+2 PTS</b></span>
+              <span>🔥 2+ Pódios <b>+1 PT &amp; CR</b></span>
+              <span>✨ Limpa <b>+200 CR</b></span>
+              <span>🏆 Etapa 6 <b>2× PTS</b></span>
             </div>
           </div>
         </div>
