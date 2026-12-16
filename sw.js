@@ -1,6 +1,6 @@
-// TURBO APEX 16 — PWA Service Worker v21 (Always-On LAN Auto-Connect & Auto-Reconnect)
+// TURBO APEX 16 — PWA Service Worker v22 (Always-On Hybrid LAN + WebRTC P2P)
 
-const CACHE_NAME = 'turbo-apex-16-pwa-v21';
+const CACHE_NAME = 'turbo-apex-16-pwa-v22';
 const CORE_ASSETS = [
   './',
   './index.html',

@@ -2882,8 +2882,20 @@ class TurboApexApp {
       this.lanUrl = info.url;
       this.updateLanHomeBadge(true, info.rooms?.length || 0);
     }
+    // Support direct room invite URLs (?sala=ABCD)
+    try {
+      const params = new URLSearchParams(location.search);
+      const inviteCode = (params.get('sala') || '').trim().toUpperCase().slice(0, 4);
+      if (inviteCode.length === 4) {
+        const codeInput = document.getElementById('lan-code-input');
+        if (codeInput) codeInput.value = inviteCode;
+        setTimeout(() => this.openLanLobby(), 350);
+      }
+    } catch { /* ignore */ }
+
     if (this._lanPollTimer) clearInterval(this._lanPollTimer);
     this._lanPollTimer = setInterval(async () => {
+      if (this.lan.mode !== 'ws') return;
       if (this.screen === 'lan' && !this.lan.room) {
         await this.refreshLanInfo();
       } else if (this.screen === 'title' && this.lan.connected) {
@@ -2955,14 +2967,16 @@ class TurboApexApp {
     document.getElementById('lan-diff-select')?.addEventListener('change', pushHostSettings);
 
     document.getElementById('lan-url-chip')?.addEventListener('click', () => {
-      if (!this.lanUrl) return;
+      const baseUrl = this.lanUrl || `${location.origin}${location.pathname}`;
+      const inviteUrl = this.lan.room?.code ? `${baseUrl}?sala=${this.lan.room.code}` : baseUrl;
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(this.lanUrl).catch(() => {});
+        navigator.clipboard.writeText(inviteUrl).catch(() => {});
       }
       const el = document.getElementById('lan-url-chip');
       if (el) {
-        el.textContent = `✅ COPIADO: ${this.lanUrl}`;
-        setTimeout(() => { el.textContent = `🔗 ${this.lanUrl}`; }, 1800);
+        const prev = el.textContent;
+        el.textContent = `✅ COPIADO: ${inviteUrl}`;
+        setTimeout(() => { el.textContent = prev; }, 1800);
       }
     });
 
@@ -3067,12 +3081,21 @@ class TurboApexApp {
     const urlChip = document.getElementById('lan-url-chip');
     const listEl = document.getElementById('lan-open-rooms');
     if (!info) {
-      if (urlChip) urlChip.textContent = '⚠ SERVIDOR LAN OFF';
-      if (listEl) listEl.innerHTML = '<div class="lan-empty">Servidor LAN indisponível. Execute "node server.js".</div>';
+      // Always-On WebRTC P2P mode (Vercel / PWA / Mobile without local server.js)
+      this.lan.mode = 'p2p';
+      this.lan.connected = true;
+      this.lanUrl = `${location.origin}${location.pathname}`;
+      this.updateLanHomeBadge(true, 0);
+      if (urlChip) urlChip.textContent = '🟢 LAN / P2P ATIVO — COPIAR LINK';
+      if (listEl) {
+        listEl.innerHTML =
+          '<div class="lan-empty" style="color:#4ade80;">🟢 <b>REDE MULTIJOGADOR SEMPRE ATIVA!</b><br><span style="color:#cbd5e1;">Clique em <b>CRIAR SALA LAN</b> e envie o código de 4 letras (ou copie o link acima) para até 4 amigos no PC ou celular!</span></div>';
+      }
       return;
     }
+    this.lan.mode = 'ws';
     this.lanUrl = info.url;
-    if (urlChip) urlChip.textContent = `🔗 ${info.url}`;
+    if (urlChip) urlChip.textContent = `🟢 ${info.url}`;
 
     if (!listEl) return;
     if (!info.rooms || info.rooms.length === 0) {

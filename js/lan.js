@@ -1,7 +1,39 @@
-// Lightweight WebSocket client for TURBO APEX 16 LAN Multiplayer
+// Hybrid Multiplayer Client for TURBO APEX 16
+// Priority 1: Local LAN WebSocket Server (server.js) when available
+// Priority 2: Always-On WebRTC P2P (PeerJS) automatically active on Vercel / PWA / Mobile!
+
+const P2P_PREFIX = 'turboapex16-room-';
+const PEERJS_CDN = 'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js';
+
+function makeRoomCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let out = '';
+  for (let i = 0; i < 4; i++) out += chars[Math.floor(Math.random() * chars.length)];
+  return out;
+}
+
+function loadPeerJsScript() {
+  if (typeof window === 'undefined') return Promise.resolve(false);
+  if (window.Peer) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const existing = document.querySelector(`script[src="${PEERJS_CDN}"]`);
+    if (existing) {
+      existing.addEventListener('load', () => resolve(!!window.Peer), { once: true });
+      existing.addEventListener('error', () => resolve(false), { once: true });
+      return;
+    }
+    const s = document.createElement('script');
+    s.src = PEERJS_CDN;
+    s.async = true;
+    s.onload = () => resolve(!!window.Peer);
+    s.onerror = () => resolve(false);
+    document.head.appendChild(s);
+  });
+}
 
 export class LanClient {
   constructor() {
+    this.mode = 'ws'; // 'ws' (local server.js) | 'p2p' (WebRTC always-on)
     this.ws = null;
     this.myId = null;
     this.room = null;
@@ -11,6 +43,13 @@ export class LanClient {
     this._pingTimer = null;
     this._reconnectTimer = null;
     this.alwaysOn = false;
+
+    // P2P WebRTC state
+    this.peer = null;
+    this.isP2PHost = false;
+    this.hostConn = null; // guest -> host DataConnection
+    this.guestConns = new Map(); // host -> Map<peerId, { conn, player }>
+    this.p2pRoom = null;
 
     this.onConnect = null;
     this.onRoomState = null;
@@ -27,13 +66,37 @@ export class LanClient {
     try {
       const res = await fetch('/api/lan-info', { cache: 'no-store' });
       if (!res.ok) return null;
+      const ct = res.headers.get('content-type') || '';
+      if (!ct.includes('application/json')) return null;
       return await res.json();
     } catch {
       return null;
     }
   }
 
+  async enableAlwaysOn() {
+    this.alwaysOn = true;
+    const info = await this.fetchLanInfo();
+    if (info) {
+      this.mode = 'ws';
+      await this.connect();
+      return { ...info, mode: 'ws' };
+    }
+    // No local server.js (e.g. Vercel or installed PWA) -> Activate Always-On WebRTC P2P mode!
+    this.mode = 'p2p';
+    this.connected = true;
+    if (this.onConnect) this.onConnect();
+    // Preload PeerJS library quietly in the background so creating/joining rooms is instant
+    loadPeerJsScript().catch(() => {});
+    const shareUrl = typeof location !== 'undefined' ? `${location.origin}${location.pathname}` : '';
+    return { mode: 'p2p', url: shareUrl, rooms: [] };
+  }
+
   connect() {
+    if (this.mode === 'p2p') {
+      this.connected = true;
+      return loadPeerJsScript();
+    }
     if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
       return Promise.resolve(true);
     }
@@ -61,32 +124,11 @@ export class LanClient {
           this.pingMs = null;
           this.stopPingLoop();
           if (this.onDisconnect) this.onDisconnect();
-          if (this.alwaysOn) this.scheduleReconnect();
+          if (this.alwaysOn && this.mode === 'ws') this.scheduleReconnect();
         };
         ws.onmessage = (ev) => {
           try {
-            const msg = JSON.parse(ev.data);
-            if (msg.type === 'welcome') {
-              this.myId = msg.id;
-            } else if (msg.type === 'pong') {
-              const rtt = Math.max(1, Math.round(performance.now() - (Number(msg.t) || 0)));
-              this.pingMs = rtt;
-              if (this.onPing) this.onPing(rtt);
-            } else if (msg.type === 'room_state') {
-              this.room = msg.room;
-              if (this.onRoomState) this.onRoomState(msg.room);
-            } else if (msg.type === 'race_start') {
-              this.room = msg.room;
-              if (this.onRaceStart) this.onRaceStart(msg.room);
-            } else if (msg.type === 'peer_state') {
-              if (this.onPeerState) this.onPeerState(msg);
-            } else if (msg.type === 'chat') {
-              if (this.onChat) this.onChat(msg);
-            } else if (msg.type === 'player_left') {
-              if (this.onPlayerLeft) this.onPlayerLeft(msg.id);
-            } else if (msg.type === 'error') {
-              if (this.onError) this.onError(msg.message);
-            }
+            this.handleIncomingMessage(JSON.parse(ev.data));
           } catch {
             // ignore malformed message
           }
@@ -97,50 +139,36 @@ export class LanClient {
     });
   }
 
-  send(obj) {
-    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return false;
-    try {
-      this.ws.send(JSON.stringify(obj));
-      return true;
-    } catch {
-      return false;
+  handleIncomingMessage(msg) {
+    if (!msg || !msg.type) return;
+    if (msg.type === 'welcome') {
+      this.myId = msg.id;
+    } else if (msg.type === 'pong') {
+      const rtt = Math.max(1, Math.round(performance.now() - (Number(msg.t) || 0)));
+      this.pingMs = rtt;
+      if (this.onPing) this.onPing(rtt);
+    } else if (msg.type === 'room_state') {
+      this.room = msg.room;
+      if (this.onRoomState) this.onRoomState(msg.room);
+    } else if (msg.type === 'race_start') {
+      this.room = msg.room;
+      if (this.onRaceStart) this.onRaceStart(msg.room);
+    } else if (msg.type === 'peer_state') {
+      if (this.onPeerState) this.onPeerState(msg);
+    } else if (msg.type === 'chat') {
+      if (this.onChat) this.onChat(msg);
+    } else if (msg.type === 'player_left') {
+      if (this.onPlayerLeft) this.onPlayerLeft(msg.id);
+    } else if (msg.type === 'error') {
+      if (this.onError) this.onError(msg.message);
     }
   }
 
-  createRoom(profile, settings) {
-    return this.send({ type: 'create_room', ...profile, ...settings });
-  }
-
-  joinRoom(code, profile) {
-    return this.send({ type: 'join_room', code, ...profile });
-  }
-
-  leaveRoom() {
-    this.room = null;
-    this.send({ type: 'leave_room' });
-  }
-
-  updateSettings(settings) {
-    this.send({ type: 'update_settings', ...settings });
-  }
-
-  startRace() {
-    this.send({ type: 'start_race' });
-  }
-
-  async enableAlwaysOn() {
-    this.alwaysOn = true;
-    const info = await this.fetchLanInfo();
-    if (!info) return null; // Static hosting (e.g. Vercel) without local LAN server — fail quietly
-    await this.connect();
-    return info;
-  }
-
   scheduleReconnect() {
-    if (this._reconnectTimer || this.connected) return;
+    if (this._reconnectTimer || this.connected || this.mode !== 'ws') return;
     this._reconnectTimer = setTimeout(async () => {
       this._reconnectTimer = null;
-      if (!this.alwaysOn || this.connected) return;
+      if (!this.alwaysOn || this.connected || this.mode !== 'ws') return;
       const info = await this.fetchLanInfo();
       if (info) {
         const ok = await this.connect();
@@ -175,6 +203,324 @@ export class LanClient {
     }
   }
 
+  // ===== P2P WebRTC ROOM ENGINE (Always-On fallback when no local server.js) =====
+  destroyP2P() {
+    this.stopPingLoop();
+    if (this.hostConn) {
+      try { this.hostConn.close(); } catch { /* ignore */ }
+      this.hostConn = null;
+    }
+    for (const entry of this.guestConns.values()) {
+      try { entry.conn.close(); } catch { /* ignore */ }
+    }
+    this.guestConns.clear();
+    if (this.peer) {
+      try { this.peer.destroy(); } catch { /* ignore */ }
+      this.peer = null;
+    }
+    this.isP2PHost = false;
+    this.p2pRoom = null;
+    this.room = null;
+  }
+
+  serializeP2PRoom() {
+    if (!this.p2pRoom) return null;
+    const players = [this.p2pRoom.hostPlayer];
+    let slot = 1;
+    for (const entry of this.guestConns.values()) {
+      if (entry.player) {
+        players.push({ ...entry.player, slot: slot++ });
+      }
+    }
+    return {
+      code: this.p2pRoom.code,
+      hostId: this.p2pRoom.hostPlayer.id,
+      status: this.p2pRoom.status,
+      settings: { ...this.p2pRoom.settings },
+      players,
+    };
+  }
+
+  broadcastP2PRoomState() {
+    const serialized = this.serializeP2PRoom();
+    if (!serialized) return;
+    this.room = serialized;
+    if (this.onRoomState) this.onRoomState(serialized);
+    const msg = { type: 'room_state', room: serialized };
+    for (const entry of this.guestConns.values()) {
+      if (entry.conn && entry.conn.open) {
+        try { entry.conn.send(msg); } catch { /* ignore */ }
+      }
+    }
+  }
+
+  async createP2PRoom(profile, settings) {
+    this.destroyP2P();
+    const ok = await loadPeerJsScript();
+    if (!ok || !window.Peer) {
+      if (this.onError) this.onError('Sem acesso à rede P2P. Verifique sua conexão Wi-Fi.');
+      return false;
+    }
+    const code = makeRoomCode();
+    const peerId = `${P2P_PREFIX}${code}`;
+    this.isP2PHost = true;
+    this.myId = peerId;
+    this.p2pRoom = {
+      code,
+      status: 'lobby',
+      settings: {
+        trackIdx: Number(settings.trackIdx) || 0,
+        laps: Number(settings.laps) || 3,
+        difficultyIdx: Number(settings.difficultyIdx) ?? 1,
+        gearboxMode: settings.gearboxMode === 'manual' ? 'manual' : 'auto',
+      },
+      hostPlayer: {
+        id: peerId,
+        name: String(profile.name || 'HOST').slice(0, 14).toUpperCase(),
+        carId: profile.carId || 'blaze',
+        carName: profile.carName || 'BLAZE GT',
+        paintId: profile.paintId || 'stock',
+        isHost: true,
+        ready: true,
+        slot: 0,
+      },
+    };
+
+    const peer = new window.Peer(peerId, { debug: 0 });
+    this.peer = peer;
+
+    peer.on('open', () => {
+      this.connected = true;
+      this.pingMs = 1;
+      if (this.onPing) this.onPing(1);
+      this.broadcastP2PRoomState();
+    });
+
+    peer.on('connection', (conn) => {
+      if (this.guestConns.size >= 3 || (this.p2pRoom && this.p2pRoom.status !== 'lobby')) {
+        conn.on('open', () => {
+          conn.send({ type: 'error', message: this.p2pRoom?.status !== 'lobby' ? 'Esta corrida já começou!' : 'Sala cheia (máx. 4 jogadores).' });
+          setTimeout(() => { try { conn.close(); } catch { /* ignore */ } }, 200);
+        });
+        return;
+      }
+      const gId = conn.peer;
+      this.guestConns.set(gId, { conn, player: null });
+
+      conn.on('data', (msg) => {
+        if (!msg || !msg.type) return;
+        const entry = this.guestConns.get(gId);
+        if (!entry) return;
+        if (msg.type === 'join_hello') {
+          entry.player = {
+            id: gId,
+            name: String(msg.name || 'PILOTO').slice(0, 14).toUpperCase(),
+            carId: msg.carId || 'blaze',
+            carName: msg.carName || 'BLAZE GT',
+            paintId: msg.paintId || 'stock',
+            isHost: false,
+            ready: false,
+          };
+          conn.send({ type: 'welcome', id: gId });
+          this.broadcastP2PRoomState();
+        } else if (msg.type === 'update_profile' && entry.player) {
+          if (msg.name) entry.player.name = String(msg.name).slice(0, 14).toUpperCase();
+          if (msg.carId) entry.player.carId = msg.carId;
+          if (msg.carName) entry.player.carName = msg.carName;
+          if (msg.paintId) entry.player.paintId = msg.paintId;
+          this.broadcastP2PRoomState();
+        } else if (msg.type === 'toggle_ready' && entry.player) {
+          entry.player.ready = !entry.player.ready;
+          this.broadcastP2PRoomState();
+        } else if (msg.type === 'chat' && entry.player) {
+          const chatMsg = { type: 'chat', id: gId, name: entry.player.name, text: String(msg.text || '').slice(0, 48) };
+          if (this.onChat) this.onChat(chatMsg);
+          for (const other of this.guestConns.values()) {
+            if (other.conn.open) {
+              try { other.conn.send(chatMsg); } catch { /* ignore */ }
+            }
+          }
+        } else if (msg.type === 'ping') {
+          if (conn.open) {
+            try { conn.send({ type: 'pong', t: msg.t }); } catch { /* ignore */ }
+          }
+        } else if (msg.type === 'state') {
+          const relay = { ...msg, type: 'peer_state', id: gId };
+          if (this.onPeerState) this.onPeerState(relay);
+          for (const [oid, other] of this.guestConns.entries()) {
+            if (oid !== gId && other.conn.open) {
+              try { other.conn.send(relay); } catch { /* ignore */ }
+            }
+          }
+        }
+      });
+
+      conn.on('close', () => {
+        this.guestConns.delete(gId);
+        if (this.onPlayerLeft) this.onPlayerLeft(gId);
+        for (const other of this.guestConns.values()) {
+          if (other.conn.open) {
+            try { other.conn.send({ type: 'player_left', id: gId }); } catch { /* ignore */ }
+          }
+        }
+        this.broadcastP2PRoomState();
+      });
+    });
+
+    peer.on('error', (err) => {
+      if (this.onError) this.onError(`Erro P2P: ${err?.type || 'conexão indisponível'}`);
+    });
+    return true;
+  }
+
+  async joinP2PRoom(code, profile) {
+    this.destroyP2P();
+    const cleanCode = String(code || '').trim().toUpperCase().slice(0, 4);
+    const ok = await loadPeerJsScript();
+    if (!ok || !window.Peer) {
+      if (this.onError) this.onError('Sem acesso à rede P2P. Verifique sua conexão Wi-Fi.');
+      return false;
+    }
+    const targetPeerId = `${P2P_PREFIX}${cleanCode}`;
+    const peer = new window.Peer(undefined, { debug: 0 });
+    this.peer = peer;
+    this.isP2PHost = false;
+
+    peer.on('open', (myPeerId) => {
+      this.myId = myPeerId;
+      const conn = peer.connect(targetPeerId, { reliable: false });
+      this.hostConn = conn;
+      let opened = false;
+      const timeout = setTimeout(() => {
+        if (!opened) {
+          if (this.onError) this.onError(`Sala "${cleanCode}" não encontrada. Confira o código de 4 letras!`);
+          this.destroyP2P();
+        }
+      }, 6000);
+
+      conn.on('open', () => {
+        opened = true;
+        clearTimeout(timeout);
+        this.connected = true;
+        conn.send({ type: 'join_hello', ...profile });
+        this.startPingLoop();
+      });
+
+      conn.on('data', (msg) => {
+        this.handleIncomingMessage(msg);
+      });
+
+      conn.on('close', () => {
+        this.stopPingLoop();
+        this.room = null;
+        if (this.onDisconnect) this.onDisconnect();
+      });
+    });
+
+    peer.on('error', () => {
+      if (this.onError) this.onError(`Não foi possível entrar na sala "${cleanCode}".`);
+    });
+    return true;
+  }
+
+  // ===== UNIFIED SEND API (Works identically for WS LAN & WebRTC P2P!) =====
+  send(obj) {
+    if (this.mode === 'p2p') {
+      if (this.isP2PHost && this.p2pRoom) {
+        if (obj.type === 'update_settings') {
+          if (typeof obj.trackIdx === 'number') this.p2pRoom.settings.trackIdx = obj.trackIdx;
+          if (typeof obj.laps === 'number') this.p2pRoom.settings.laps = obj.laps;
+          if (typeof obj.difficultyIdx === 'number') this.p2pRoom.settings.difficultyIdx = obj.difficultyIdx;
+          if (obj.gearboxMode) this.p2pRoom.settings.gearboxMode = obj.gearboxMode;
+          this.broadcastP2PRoomState();
+        } else if (obj.type === 'update_profile') {
+          if (obj.name) this.p2pRoom.hostPlayer.name = String(obj.name).slice(0, 14).toUpperCase();
+          if (obj.carId) this.p2pRoom.hostPlayer.carId = obj.carId;
+          if (obj.carName) this.p2pRoom.hostPlayer.carName = obj.carName;
+          if (obj.paintId) this.p2pRoom.hostPlayer.paintId = obj.paintId;
+          this.broadcastP2PRoomState();
+        } else if (obj.type === 'chat') {
+          const chatMsg = { type: 'chat', id: this.myId, name: this.p2pRoom.hostPlayer.name, text: String(obj.text || '').slice(0, 48) };
+          if (this.onChat) this.onChat(chatMsg);
+          for (const entry of this.guestConns.values()) {
+            if (entry.conn.open) {
+              try { entry.conn.send(chatMsg); } catch { /* ignore */ }
+            }
+          }
+        } else if (obj.type === 'start_race') {
+          this.p2pRoom.status = 'racing';
+          const serialized = this.serializeP2PRoom();
+          const payload = { type: 'race_start', room: serialized };
+          for (const entry of this.guestConns.values()) {
+            if (entry.conn.open) {
+              try { entry.conn.send(payload); } catch { /* ignore */ }
+            }
+          }
+          if (this.onRaceStart) this.onRaceStart(serialized);
+        } else if (obj.type === 'back_to_lobby') {
+          this.p2pRoom.status = 'lobby';
+          for (const entry of this.guestConns.values()) {
+            if (entry.player) entry.player.ready = false;
+          }
+          this.broadcastP2PRoomState();
+        } else if (obj.type === 'state') {
+          const relay = { ...obj, type: 'peer_state', id: this.myId };
+          for (const entry of this.guestConns.values()) {
+            if (entry.conn.open) {
+              try { entry.conn.send(relay); } catch { /* ignore */ }
+            }
+          }
+        }
+        return true;
+      }
+      if (this.hostConn && this.hostConn.open) {
+        try {
+          this.hostConn.send(obj);
+          return true;
+        } catch {
+          return false;
+        }
+      }
+      return false;
+    }
+
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return false;
+    try {
+      this.ws.send(JSON.stringify(obj));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  createRoom(profile, settings) {
+    if (this.mode === 'p2p') {
+      return this.createP2PRoom(profile, settings);
+    }
+    return this.send({ type: 'create_room', ...profile, ...settings });
+  }
+
+  joinRoom(code, profile) {
+    if (this.mode === 'p2p') {
+      return this.joinP2PRoom(code, profile);
+    }
+    return this.send({ type: 'join_room', code, ...profile });
+  }
+
+  leaveRoom() {
+    if (this.mode === 'p2p') {
+      this.destroyP2P();
+      this.connected = true;
+      return;
+    }
+    this.room = null;
+    this.send({ type: 'leave_room' });
+  }
+
+  updateSettings(settings) {
+    this.send({ type: 'update_settings', ...settings });
+  }
+
   updateProfile(profile) {
     this.send({ type: 'update_profile', ...profile });
   }
@@ -185,6 +531,10 @@ export class LanClient {
 
   sendChat(text) {
     this.send({ type: 'chat', text });
+  }
+
+  startRace() {
+    this.send({ type: 'start_race' });
   }
 
   backToLobby() {
