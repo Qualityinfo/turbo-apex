@@ -338,6 +338,7 @@ export function getUpgradedCar(car, upg = {}, comps = {}, paintId = 'stock', tun
   const flameOpt = CUSTOM_VISUAL_DEFS.nitroFlame.options.find((o) => o.id === vis.nitroFlame) || CUSTOM_VISUAL_DEFS.nitroFlame.options[0];
   const palette = {
     ...basePalette,
+    bodyStyle: car.palette.bodyStyle || 'jdm_coupe',
     glass: tintOpt && tintOpt.color ? tintOpt.color : basePalette.glass,
     wheelRim: wheelOpt ? wheelOpt.color : '#242938',
     spoilerStyle: vis.spoiler || 'stock',
@@ -434,6 +435,7 @@ export const CARS = [
     tagline: 'Equilíbrio perfeito para qualquer circuito',
     maxKmh: 285,
     palette: {
+      bodyStyle: 'muscle_gt',
       body: '#e62e3d',
       bodyDark: '#991522',
       bodyLight: '#ff6b78',
@@ -460,6 +462,7 @@ export const CARS = [
     tagline: 'Velocidade final brutal nas retas longas',
     maxKmh: 354,
     palette: {
+      bodyStyle: 'exotic_wedge',
       body: '#f0f4ff',
       bodyDark: '#9aa8c7',
       bodyLight: '#ffffff',
@@ -486,6 +489,7 @@ export const CARS = [
     tagline: 'Rei do drift e aceleração nas curvas',
     maxKmh: 247,
     palette: {
+      bodyStyle: 'jdm_coupe',
       body: '#9b30ff',
       bodyDark: '#5b13a6',
       bodyLight: '#cf8aff',
@@ -512,6 +516,7 @@ export const CARS = [
     tagline: '4 cargas de Nitro e vácuo devastador',
     maxKmh: 318,
     palette: {
+      bodyStyle: 'rally_hatch',
       body: '#009dff',
       bodyDark: '#0056a8',
       bodyLight: '#66d4ff',
@@ -539,6 +544,7 @@ export const CARS = [
     maxKmh: 335,
     price: 2500,
     palette: {
+      bodyStyle: 'cyber_drift',
       body: '#fff1f5',
       bodyDark: '#be123c',
       bodyLight: '#ffffff',
@@ -566,6 +572,7 @@ export const CARS = [
     maxKmh: 354,
     price: 4000,
     palette: {
+      bodyStyle: 'hyper_lmp',
       body: '#facc15',
       bodyDark: '#a16207',
       bodyLight: '#fef08a',
@@ -589,12 +596,12 @@ export const CARS = [
 ];
 
 export const AI_DRIVERS = [
-  { name: 'K. TANAKA', color: '#ff9900', dark: '#a65c00', light: '#ffd166', skill: 1.00, aggression: 0.96, cornering: 0.99, errorRate: 0.02, nitroCharges: 4 },
-  { name: 'R. SILVA', color: '#2ecc71', dark: '#1b7a43', light: '#7dffa8', skill: 0.98, aggression: 0.90, cornering: 0.98, errorRate: 0.025, nitroCharges: 3 },
-  { name: 'L. ROSSI', color: '#ff3366', dark: '#9e1338', light: '#ff85a2', skill: 0.96, aggression: 0.92, cornering: 0.95, errorRate: 0.03, nitroCharges: 3 },
-  { name: 'M. WEBER', color: '#3498db', dark: '#1d5b8a', light: '#85c8f2', skill: 0.94, aggression: 0.82, cornering: 0.94, errorRate: 0.035, nitroCharges: 3 },
-  { name: 'A. VANCE', color: '#e67e22', dark: '#934c11', light: '#f5b06e', skill: 0.92, aggression: 0.78, cornering: 0.92, errorRate: 0.04, nitroCharges: 3 },
-  { name: 'J. CRUZ', color: '#1abc9c', dark: '#0e735f', light: '#6ef2d6', skill: 0.90, aggression: 0.74, cornering: 0.90, errorRate: 0.045, nitroCharges: 3 },
+  { name: 'K. TANAKA', bodyStyle: 'cyber_drift', color: '#ff9900', dark: '#a65c00', light: '#ffd166', skill: 1.00, aggression: 0.96, cornering: 0.99, errorRate: 0.02, nitroCharges: 4 },
+  { name: 'R. SILVA', bodyStyle: 'muscle_gt', color: '#2ecc71', dark: '#1b7a43', light: '#7dffa8', skill: 0.98, aggression: 0.90, cornering: 0.98, errorRate: 0.025, nitroCharges: 3 },
+  { name: 'L. ROSSI', bodyStyle: 'exotic_wedge', color: '#ff3366', dark: '#9e1338', light: '#ff85a2', skill: 0.96, aggression: 0.92, cornering: 0.95, errorRate: 0.03, nitroCharges: 3 },
+  { name: 'M. WEBER', bodyStyle: 'hyper_lmp', color: '#3498db', dark: '#1d5b8a', light: '#85c8f2', skill: 0.94, aggression: 0.82, cornering: 0.94, errorRate: 0.035, nitroCharges: 3 },
+  { name: 'A. VANCE', bodyStyle: 'rally_hatch', color: '#e67e22', dark: '#934c11', light: '#f5b06e', skill: 0.92, aggression: 0.78, cornering: 0.92, errorRate: 0.04, nitroCharges: 3 },
+  { name: 'J. CRUZ', bodyStyle: 'jdm_coupe', color: '#1abc9c', dark: '#0e735f', light: '#6ef2d6', skill: 0.90, aggression: 0.74, cornering: 0.90, errorRate: 0.045, nitroCharges: 3 },
 ];
 
 export const TRACKS = [

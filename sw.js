@@ -1,6 +1,6 @@
-// TURBO APEX 16 — PWA Service Worker v15 (Centered Car Garage Showcase)
+// TURBO APEX 16 — PWA Service Worker v16 (6 Unique Car Body Designs)
 
-const CACHE_NAME = 'turbo-apex-16-pwa-v15';
+const CACHE_NAME = 'turbo-apex-16-pwa-v16';
 const CORE_ASSETS = [
   './',
   './index.html',

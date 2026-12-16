@@ -15,7 +15,8 @@ function rect(ctx, x, y, w, h, color) {
 }
 
 /**
- * Draw a retro 16-bit sports car seen from behind with true 3/4 perspective turn states.
+ * Draw a retro 16-bit sports car seen from behind with true 3/4 perspective turn states
+ * and 6 distinct chassis silhouettes (muscle_gt, exotic_wedge, jdm_coupe, rally_hatch, cyber_drift, hyper_lmp).
  * steer: -2 (hard left), -1 (left), 0 (straight), 1 (right), 2 (hard right)
  */
 export function createCarSprite(palette, steer = 0, options = {}) {
@@ -28,185 +29,645 @@ export function createCarSprite(palette, steer = 0, options = {}) {
   const shift = s * 2.5;
   const isBraking = !!options.braking;
   const isNitro = !!options.nitro;
+  const style = palette.bodyStyle || 'jdm_coupe';
 
-  // Ground shadow (shifts slightly opposite to body lean)
-  rect(ctx, 6 - s, 35, 56, 5, 'rgba(0,0,0,0.42)');
+  // Ground shadow (wider for exotic/hyper/drift, tighter for rally)
+  const shadowW = style === 'exotic_wedge' || style === 'hyper_lmp' || style === 'cyber_drift' ? 60 : style === 'rally_hatch' ? 52 : 56;
+  rect(ctx, Math.round((w - shadowW) / 2) - s, 35, shadowW, 5, 'rgba(0,0,0,0.44)');
 
   // Front turned tire peeking out on the turn-in side
+  const frontTireY = style === 'exotic_wedge' || style === 'hyper_lmp' ? 20 : 18;
   if (s < 0) {
-    rect(ctx, 4, 18, 6 + absS, 8, '#0f1218');
-    rect(ctx, 5, 20, 2, 4, '#272e3f');
+    rect(ctx, 4, frontTireY, 6 + absS, 8, '#0f1218');
+    rect(ctx, 5, frontTireY + 2, 2, 4, '#272e3f');
   } else if (s > 0) {
-    rect(ctx, 58 - absS, 18, 6 + absS, 8, '#0f1218');
-    rect(ctx, 61, 20, 2, 4, '#272e3f');
+    rect(ctx, 58 - absS, frontTireY, 6 + absS, 8, '#0f1218');
+    rect(ctx, 61, frontTireY + 2, 2, 4, '#272e3f');
   }
 
-  // Rear tires (outer tire widens slightly under cornering load + custom wheel rim accent!)
+  // Rear tires (custom wheelRim accent + wider rubber on hyper/exotic/drift)
   const rimCol = palette.wheelRim || '#242938';
-  const leftTireW = 11 + (s > 0 ? absS : 0);
-  const rightTireW = 11 + (s < 0 ? absS : 0);
-  rect(ctx, 8, 26, leftTireW, 11, '#11131a');
-  rect(ctx, 10, 28, 4, 7, rimCol);
-  rect(ctx, 60 - rightTireW, 26, rightTireW, 11, '#11131a');
-  rect(ctx, 54, 28, 4, 7, rimCol);
+  const baseTireW = style === 'exotic_wedge' || style === 'hyper_lmp' || style === 'cyber_drift' ? 13 : style === 'rally_hatch' ? 10 : 11;
+  const leftTireW = baseTireW + (s > 0 ? absS : 0);
+  const rightTireW = baseTireW + (s < 0 ? absS : 0);
+  const tireLeftX = style === 'exotic_wedge' || style === 'hyper_lmp' || style === 'cyber_drift' ? 5 : 8;
+  const tireRightEnd = w - tireLeftX;
 
-  // 3/4 side-flank reveal when turning (shows shaded side door/fender on opposite side of turn)
+  rect(ctx, tireLeftX, 26, leftTireW, 11, '#11131a');
+  rect(ctx, tireLeftX + 2, 28, 4, 7, rimCol);
+  rect(ctx, tireRightEnd - rightTireW, 26, rightTireW, 11, '#11131a');
+  rect(ctx, tireRightEnd - 6, 28, 4, 7, rimCol);
+
+  // Rally mudflaps behind rear tires
+  if (style === 'rally_hatch') {
+    const flapCol = palette.spoiler || '#facc15';
+    rect(ctx, tireLeftX + 1, 34, 9, 4, flapCol);
+    rect(ctx, tireRightEnd - 10, 34, 9, 4, flapCol);
+  }
+
+  // Per-body proportions
+  let rearWBase = 48;
+  let bodyTop = 16;
+  let bodyH = 10;
+  let cabWBase = 32;
+  let cabTop = 9;
+  let cabH = 7;
+
+  if (style === 'muscle_gt') {
+    rearWBase = 50;
+    bodyTop = 15;
+    bodyH = 11;
+    cabWBase = 34;
+    cabTop = 8;
+    cabH = 8;
+  } else if (style === 'exotic_wedge') {
+    rearWBase = 54;
+    bodyTop = 18;
+    bodyH = 9;
+    cabWBase = 30;
+    cabTop = 12;
+    cabH = 6;
+  } else if (style === 'rally_hatch') {
+    rearWBase = 44;
+    bodyTop = 16;
+    bodyH = 10;
+    cabWBase = 36;
+    cabTop = 6;
+    cabH = 10;
+  } else if (style === 'cyber_drift') {
+    rearWBase = 54;
+    bodyTop = 17;
+    bodyH = 10;
+    cabWBase = 30;
+    cabTop = 10;
+    cabH = 7;
+  } else if (style === 'hyper_lmp') {
+    rearWBase = 56;
+    bodyTop = 18;
+    bodyH = 9;
+    cabWBase = 24;
+    cabTop = 10;
+    cabH = 8;
+  }
+
+  const rearW = rearWBase - absS * 2;
+  const rearX = Math.round((w - rearW) / 2 + s * 1.4);
+  const centerX = rearX + Math.floor(rearW / 2);
+
+  // 3/4 side-flank reveal when turning
   if (absS >= 1) {
     const flankW = absS * 3;
     if (dir > 0) {
-      // Turning right -> reveal left flank
-      rect(ctx, 9, 15, flankW + 3, 12, palette.bodyDark);
-      rect(ctx, 10, 16, flankW, 3, palette.body);
+      rect(ctx, rearX - flankW, bodyTop, flankW + 2, bodyH + 2, palette.bodyDark);
+      rect(ctx, rearX - flankW + 1, bodyTop + 1, flankW, 3, palette.body);
     } else {
-      // Turning left -> reveal right flank
-      rect(ctx, 56 - flankW, 15, flankW + 3, 12, palette.bodyDark);
-      rect(ctx, 58 - flankW, 16, flankW, 3, palette.body);
+      rect(ctx, rearX + rearW - 2, bodyTop, flankW + 2, bodyH + 2, palette.bodyDark);
+      rect(ctx, rearX + rearW - 1, bodyTop + 1, flankW, 3, palette.body);
     }
   }
 
-  // Lower chassis / rear diffuser (shifts with perspective)
-  const rearX = 10 + Math.round(s * 1.4);
-  const rearW = 48 - absS * 2;
-  rect(ctx, rearX, 27, rearW, 6, '#1c202e');
-
-  // Dual exhaust pipes
-  const exL = rearX + 7;
-  const exR = rearX + rearW - 12;
-  rect(ctx, exL, 30, 5, 3, '#7b879e');
-  rect(ctx, exR, 30, 5, 3, '#7b879e');
-  rect(ctx, exL + 1, 31, 3, 2, '#0a0c12');
-  rect(ctx, exR + 1, 31, 3, 2, '#0a0c12');
-
-  // Main rear body (wide fenders + subtle perspective compression)
-  rect(ctx, rearX - 1, 18, rearW + 2, 10, palette.bodyDark);
-  rect(ctx, rearX + 1, 16, rearW - 2, 10, palette.body);
-  // Highlight ridge across trunk
-  rect(ctx, rearX + 3, 16, rearW - 6, 2, palette.bodyLight);
-
-  // Racing center stripe (tracks rear center)
-  const centerX = rearX + Math.floor(rearW / 2);
-  rect(ctx, centerX - 3, 10, 6, 17, palette.stripe);
-
-  // Cabin & rear window (shifts more strongly into the turn for 3D depth)
-  const cabX = 18 + Math.round(shift);
-  const cabW = 32 - absS;
-  rect(ctx, cabX - 1, 10, cabW + 2, 7, palette.bodyDark);
-  rect(ctx, cabX + 1, 9, cabW - 2, 7, palette.body);
-  rect(ctx, cabX + 4, 7, cabW - 8, 3, palette.bodyLight);
-  // Rear windshield
-  rect(ctx, cabX + 4, 10, cabW - 8, 5, palette.glass);
-  rect(ctx, cabX + 6 + (s > 0 ? 2 : 0), 11, 7, 2, 'rgba(255,255,255,0.45)');
-
-  // Side mirrors
-  rect(ctx, cabX - 4, 13, 4, 3, palette.bodyDark);
-  rect(ctx, cabX + cabW, 13, 4, 3, palette.bodyDark);
-
-  // Rear spoiler (supports 'clean' = no wing, 'gt_high' = tall GT Pro wing, 'street_white' / 'stock')
-  const spStyle = palette.spoilerStyle || 'stock';
-  if (spStyle === 'gt_high') {
-    rect(ctx, rearX + 4, 9, 3, 9, '#111827');
-    rect(ctx, rearX + rearW - 7, 9, 3, 9, '#111827');
-    rect(ctx, rearX - 4, 7, rearW + 8, 3, palette.spoiler);
-    rect(ctx, rearX - 4, 6, 3, 5, palette.bodyLight);
-    rect(ctx, rearX + rearW + 1, 6, 3, 5, palette.bodyLight);
-  } else if (spStyle !== 'clean') {
-    rect(ctx, rearX + 5, 14, 3, 4, '#151822');
-    rect(ctx, rearX + rearW - 8, 14, 3, 4, '#151822');
-    rect(ctx, rearX - 1, 12, rearW + 2, 3, palette.spoiler);
-    rect(ctx, rearX + 1, 12, rearW - 2, 1, palette.bodyLight);
+  // Lower chassis / rear diffuser
+  rect(ctx, rearX, 27, rearW, 6, '#151925');
+  if (style === 'cyber_drift' || style === 'hyper_lmp' || style === 'exotic_wedge') {
+    // Aggressive vertical diffuser fins
+    rect(ctx, rearX + 4, 28, rearW - 8, 5, '#0b0e17');
+    for (let fx = rearX + 8; fx < rearX + rearW - 7; fx += 6) {
+      rect(ctx, fx, 28, 2, 5, '#334155');
+    }
   }
 
-  // Tail lights (perspective-adjusted width)
+  // Exhaust layout per car style + nitro flame anchors
+  const exhaustPoints = [];
+  if (style === 'exotic_wedge') {
+    // Center quad exhausts (4 tips in the middle)
+    for (const ox of [-9, -4, 1, 6]) {
+      rect(ctx, centerX + ox, 29, 3, 3, '#94a3b8');
+      rect(ctx, centerX + ox + 1, 30, 1, 2, '#0a0c12');
+    }
+    exhaustPoints.push(centerX - 7, centerX + 4);
+  } else if (style === 'jdm_coupe') {
+    // Classic JDM single large cannon exhaust on right + tow hook on left
+    const exR = rearX + rearW - 13;
+    rect(ctx, exR, 29, 7, 4, '#cbd5e1');
+    rect(ctx, exR + 1, 30, 5, 2, '#0a0c12');
+    rect(ctx, rearX + 8, 30, 3, 3, '#ef4444'); // JDM red tow hook
+    exhaustPoints.push(exR + 1);
+  } else if (style === 'hyper_lmp') {
+    // High-mounted top-exit prototype exhausts
+    const exL = centerX - 10;
+    const exR = centerX + 5;
+    rect(ctx, exL, 19, 5, 3, '#94a3b8');
+    rect(ctx, exR, 19, 5, 3, '#94a3b8');
+    rect(ctx, exL + 1, 20, 3, 1, '#0a0c12');
+    rect(ctx, exR + 1, 20, 3, 1, '#0a0c12');
+    exhaustPoints.push(exL, exR);
+  } else {
+    // Dual exhaust pipes (muscle_gt, rally_hatch, cyber_drift)
+    const exL = rearX + 6;
+    const exR = rearX + rearW - 11;
+    rect(ctx, exL, 30, 5, 3, '#94a3b8');
+    rect(ctx, exR, 30, 5, 3, '#94a3b8');
+    rect(ctx, exL + 1, 31, 3, 2, '#0a0c12');
+    rect(ctx, exR + 1, 31, 3, 2, '#0a0c12');
+    exhaustPoints.push(exL, exR);
+  }
+
+  // Main rear body & fenders
+  if (style === 'cyber_drift' || style === 'hyper_lmp') {
+    // Sculpted widebody overfenders
+    rect(ctx, rearX - 2, bodyTop + 2, rearW + 4, bodyH - 1, palette.bodyDark);
+    rect(ctx, rearX, bodyTop, rearW, bodyH, palette.body);
+    rect(ctx, rearX + 2, bodyTop, rearW - 4, 2, palette.bodyLight);
+    // Fender air vents
+    rect(ctx, rearX + 1, bodyTop + 5, 4, 4, '#0f172a');
+    rect(ctx, rearX + rearW - 5, bodyTop + 5, 4, 4, '#0f172a');
+  } else if (style === 'exotic_wedge') {
+    // Low wide wedge rear with side engine intakes
+    rect(ctx, rearX - 2, bodyTop + 1, rearW + 4, bodyH, palette.bodyDark);
+    rect(ctx, rearX, bodyTop, rearW, bodyH - 1, palette.body);
+    rect(ctx, rearX + 2, bodyTop, rearW - 4, 2, palette.bodyLight);
+    // Dark rear grille mesh across entire tail
+    rect(ctx, rearX + 4, bodyTop + 4, rearW - 8, 4, '#111827');
+  } else if (style === 'muscle_gt') {
+    // Broad squared muscle hips + recessed black tail panel
+    rect(ctx, rearX - 1, bodyTop + 1, rearW + 2, bodyH, palette.bodyDark);
+    rect(ctx, rearX + 1, bodyTop, rearW - 2, bodyH, palette.body);
+    rect(ctx, rearX + 3, bodyTop, rearW - 6, 2, palette.bodyLight);
+    rect(ctx, rearX + 3, bodyTop + 4, rearW - 6, 5, '#0f172a');
+  } else {
+    // jdm_coupe & rally_hatch
+    rect(ctx, rearX - 1, bodyTop + 2, rearW + 2, bodyH, palette.bodyDark);
+    rect(ctx, rearX + 1, bodyTop, rearW - 2, bodyH, palette.body);
+    rect(ctx, rearX + 3, bodyTop, rearW - 6, 2, palette.bodyLight);
+  }
+
+  // Racing stripe(s) per style
+  if (style === 'muscle_gt') {
+    // Twin classic Shelby/Muscle stripes
+    rect(ctx, centerX - 6, cabTop + 1, 4, 18, palette.stripe);
+    rect(ctx, centerX + 2, cabTop + 1, 4, 18, palette.stripe);
+  } else if (style === 'hyper_lmp') {
+    // Center spine stripe
+    rect(ctx, centerX - 2, cabTop, 4, 17, palette.stripe);
+  } else {
+    rect(ctx, centerX - 3, cabTop + 1, 6, 16, palette.stripe);
+  }
+
+  // Cabin & rear window (distinct roof silhouettes!)
+  const cabW = cabWBase - absS;
+  const cabX = Math.round((w - cabW) / 2 + shift);
+
+  if (style === 'hyper_lmp') {
+    // Narrow teardrop bubble canopy + central shark-fin stabilizer!
+    rect(ctx, cabX - 1, cabTop + 2, cabW + 2, cabH - 1, palette.bodyDark);
+    rect(ctx, cabX + 1, cabTop, cabW - 2, cabH, palette.body);
+    rect(ctx, cabX + 4, cabTop - 1, cabW - 8, 2, palette.bodyLight);
+    rect(ctx, cabX + 3, cabTop + 1, cabW - 6, 5, palette.glass);
+    rect(ctx, cabX + 5 + (s > 0 ? 1 : 0), cabTop + 2, 5, 2, 'rgba(255,255,255,0.55)');
+    // Central Shark Fin
+    rect(ctx, centerX - 1, cabTop - 2, 2, 11, palette.bodyDark);
+    rect(ctx, centerX, cabTop - 2, 1, 10, palette.stripe);
+  } else if (style === 'exotic_wedge') {
+    // Ultra-low cabin + slatted V12 engine deck louvers
+    rect(ctx, cabX - 1, cabTop + 1, cabW + 2, cabH, palette.bodyDark);
+    rect(ctx, cabX + 1, cabTop, cabW - 2, cabH, palette.body);
+    rect(ctx, cabX + 4, cabTop - 1, cabW - 8, 2, palette.bodyLight);
+    rect(ctx, cabX + 4, cabTop + 1, cabW - 8, 5, '#0b0f19');
+    // V12 horizontal slats
+    rect(ctx, cabX + 6, cabTop + 2, cabW - 12, 1, '#475569');
+    rect(ctx, cabX + 6, cabTop + 4, cabW - 12, 1, '#475569');
+  } else if (style === 'rally_hatch') {
+    // Tall boxy WRC cabin + roof air scoop
+    rect(ctx, cabX - 1, cabTop + 1, cabW + 2, cabH, palette.bodyDark);
+    rect(ctx, cabX + 1, cabTop, cabW - 2, cabH, palette.body);
+    rect(ctx, cabX + 3, cabTop - 1, cabW - 6, 2, palette.bodyLight);
+    // Roof rally air scoop
+    rect(ctx, cabX + Math.floor(cabW / 2) - 4, cabTop - 3, 8, 3, palette.bodyDark);
+    rect(ctx, cabX + Math.floor(cabW / 2) - 3, cabTop - 2, 6, 2, '#0f172a');
+    // Wide upright hatchback rear glass
+    rect(ctx, cabX + 4, cabTop + 2, cabW - 8, 7, palette.glass);
+    rect(ctx, cabX + 6 + (s > 0 ? 2 : 0), cabTop + 3, 8, 2, 'rgba(255,255,255,0.45)');
+  } else if (style === 'muscle_gt') {
+    // Fastback roofline with retro black window louvers
+    rect(ctx, cabX - 1, cabTop + 1, cabW + 2, cabH, palette.bodyDark);
+    rect(ctx, cabX + 1, cabTop, cabW - 2, cabH, palette.body);
+    rect(ctx, cabX + 4, cabTop - 1, cabW - 8, 2, palette.bodyLight);
+    rect(ctx, cabX + 4, cabTop + 1, cabW - 8, 6, palette.glass);
+    // Fastback louvers
+    rect(ctx, cabX + 5, cabTop + 2, cabW - 10, 1, '#0f172a');
+    rect(ctx, cabX + 5, cabTop + 4, cabW - 10, 1, '#0f172a');
+    rect(ctx, cabX + 5, cabTop + 6, cabW - 10, 1, '#0f172a');
+  } else {
+    // jdm_coupe & cyber_drift sleek fastback glass
+    rect(ctx, cabX - 1, cabTop + 1, cabW + 2, cabH, palette.bodyDark);
+    rect(ctx, cabX + 1, cabTop, cabW - 2, cabH, palette.body);
+    rect(ctx, cabX + 4, cabTop - 1, cabW - 8, 2, palette.bodyLight);
+    rect(ctx, cabX + 4, cabTop + 1, cabW - 8, 5, palette.glass);
+    rect(ctx, cabX + 6 + (s > 0 ? 2 : 0), cabTop + 2, 7, 2, 'rgba(255,255,255,0.48)');
+  }
+
+  // Side mirrors (low & sleek on hyper/exotic, boxy on rally/muscle)
+  const mirrorY = style === 'exotic_wedge' || style === 'hyper_lmp' ? cabTop + 4 : cabTop + 3;
+  rect(ctx, cabX - 4, mirrorY, 4, 3, palette.bodyDark);
+  rect(ctx, cabX + cabW, mirrorY, 4, 3, palette.bodyDark);
+
+  // Rear spoiler (honors user's custom spoilerStyle; 'stock' adapts to each car's unique signature wing!)
+  const spStyle = palette.spoilerStyle || 'stock';
+  if (spStyle === 'gt_high') {
+    rect(ctx, rearX + 4, 8, 3, 10, '#111827');
+    rect(ctx, rearX + rearW - 7, 8, 3, 10, '#111827');
+    rect(ctx, rearX - 4, 6, rearW + 8, 3, palette.spoiler);
+    rect(ctx, rearX - 4, 5, 3, 5, palette.bodyLight);
+    rect(ctx, rearX + rearW + 1, 5, 3, 5, palette.bodyLight);
+  } else if (spStyle === 'street_white') {
+    rect(ctx, rearX + 5, 13, 3, 5, '#151822');
+    rect(ctx, rearX + rearW - 8, 13, 3, 5, '#151822');
+    rect(ctx, rearX - 1, 11, rearW + 2, 3, '#f8fafc');
+    rect(ctx, rearX + 1, 11, rearW - 2, 1, '#ffffff');
+  } else if (spStyle !== 'clean') {
+    // Stock signature spoiler per car bodyStyle
+    if (style === 'muscle_gt') {
+      // Low integrated ducktail lip spoiler
+      rect(ctx, rearX + 1, bodyTop - 2, rearW - 2, 3, palette.spoiler);
+      rect(ctx, rearX + 2, bodyTop - 2, rearW - 4, 1, palette.bodyLight);
+    } else if (style === 'exotic_wedge') {
+      // Flush active aero blade
+      rect(ctx, rearX + 2, bodyTop - 2, rearW - 4, 2, palette.spoiler);
+      rect(ctx, rearX + 10, bodyTop, 3, 2, '#111827');
+      rect(ctx, rearX + rearW - 13, bodyTop, 3, 2, '#111827');
+    } else if (style === 'rally_hatch') {
+      // Iconic WRC tall box wing with vertical stabilizers
+      rect(ctx, rearX + 1, 9, 3, 8, palette.spoiler);
+      rect(ctx, rearX + rearW - 4, 9, 3, 8, palette.spoiler);
+      rect(ctx, rearX + 1, 8, rearW - 2, 3, palette.spoiler);
+      rect(ctx, rearX + 3, 8, rearW - 6, 1, palette.bodyLight);
+      rect(ctx, centerX - 6, 11, 2, 5, '#111827');
+      rect(ctx, centerX + 4, 11, 2, 5, '#111827');
+    } else if (style === 'cyber_drift') {
+      // Wide twin-plane carbon drift wing
+      rect(ctx, rearX + 5, 9, 2, 9, '#0f172a');
+      rect(ctx, rearX + rearW - 7, 9, 2, 9, '#0f172a');
+      rect(ctx, rearX - 3, 8, rearW + 6, 2, palette.spoiler);
+      rect(ctx, rearX - 1, 11, rearW + 2, 2, '#1e293b');
+      rect(ctx, rearX - 3, 7, 2, 5, palette.stripe);
+      rect(ctx, rearX + rearW + 1, 7, 2, 5, palette.stripe);
+    } else if (style === 'hyper_lmp') {
+      // Low wide Le Mans swan-neck endurance wing connected to endplates
+      rect(ctx, rearX - 2, 11, 3, 9, palette.spoiler);
+      rect(ctx, rearX + rearW - 1, 11, 3, 9, palette.spoiler);
+      rect(ctx, rearX - 2, 10, rearW + 4, 3, palette.spoiler);
+      rect(ctx, rearX, 10, rearW, 1, palette.bodyLight);
+    } else {
+      // jdm_coupe classic street wing
+      rect(ctx, rearX + 5, 13, 3, 4, '#151822');
+      rect(ctx, rearX + rearW - 8, 13, 3, 4, '#151822');
+      rect(ctx, rearX - 1, 11, rearW + 2, 3, palette.spoiler);
+      rect(ctx, rearX + 1, 11, rearW - 2, 1, palette.bodyLight);
+    }
+  }
+
+  // Distinct Tail Lights per car style!
   const tailColor = isBraking ? '#ff1e3c' : '#a81224';
   const tailGlow = isBraking ? '#ff99aa' : '#ff4d63';
   const tlW = 10 - (s < 0 ? 1 : 0);
   const trW = 10 - (s > 0 ? 1 : 0);
-  rect(ctx, rearX + 2, 20, tlW, 4, tailColor);
-  rect(ctx, rearX + 3, 21, tlW - 3, 2, tailGlow);
-  rect(ctx, rearX + rearW - trW - 2, 20, trW, 4, tailColor);
-  rect(ctx, rearX + rearW - trW, 21, trW - 3, 2, tailGlow);
 
-  // License plate
-  rect(ctx, centerX - 5, 22, 10, 5, '#e8edf7');
-  rect(ctx, centerX - 3, 24, 6, 1, '#2a3552');
+  if (style === 'muscle_gt') {
+    // Classic 3-bar vertical Mustang/Muscle taillights
+    for (let i = 0; i < 3; i++) {
+      rect(ctx, rearX + 4 + i * 4, 19, 3, 5, tailColor);
+      rect(ctx, rearX + 5 + i * 4, 20, 1, 3, tailGlow);
+      rect(ctx, rearX + rearW - 15 + i * 4, 19, 3, 5, tailColor);
+      rect(ctx, rearX + rearW - 14 + i * 4, 20, 1, 3, tailGlow);
+    }
+  } else if (style === 'exotic_wedge') {
+    // Continuous thin full-width supercar LED lightbar
+    rect(ctx, rearX + 3, 21, rearW - 6, 3, tailColor);
+    rect(ctx, rearX + 5, 22, rearW - 10, 1, tailGlow);
+  } else if (style === 'jdm_coupe') {
+    // Iconic Skyline GT-R quad round taillights (2+2 circles)
+    for (const lx of [rearX + 3, rearX + 9, rearX + rearW - 13, rearX + rearW - 7]) {
+      rect(ctx, lx, 19, 4, 4, tailColor);
+      rect(ctx, lx + 1, 20, 2, 2, tailGlow);
+    }
+  } else if (style === 'rally_hatch') {
+    // Tall vertical WRC corner taillights
+    rect(ctx, rearX + 2, 17, 5, 8, tailColor);
+    rect(ctx, rearX + 3, 18, 3, 4, tailGlow);
+    rect(ctx, rearX + 3, 23, 3, 2, '#facc15'); // amber blinker
+    rect(ctx, rearX + rearW - 7, 17, 5, 8, tailColor);
+    rect(ctx, rearX + rearW - 6, 18, 3, 4, tailGlow);
+    rect(ctx, rearX + rearW - 6, 23, 3, 2, '#facc15');
+  } else if (style === 'cyber_drift') {
+    // Aggressive Kitsune fox-eye angled V-blade taillights
+    rect(ctx, rearX + 2, 19, 10, 3, tailColor);
+    rect(ctx, rearX + 6, 21, 7, 2, tailColor);
+    rect(ctx, rearX + 3, 20, 8, 1, tailGlow);
+    rect(ctx, rearX + rearW - 12, 19, 10, 3, tailColor);
+    rect(ctx, rearX + rearW - 13, 21, 7, 2, tailColor);
+    rect(ctx, rearX + rearW - 11, 20, 8, 1, tailGlow);
+  } else if (style === 'hyper_lmp') {
+    // Futuristic hypercar twin U-halo LEDs + center rain light
+    rect(ctx, rearX + 2, 21, 12, 3, tailColor);
+    rect(ctx, rearX + 3, 22, 10, 1, tailGlow);
+    rect(ctx, rearX + rearW - 14, 21, 12, 3, tailColor);
+    rect(ctx, rearX + rearW - 13, 22, 10, 1, tailGlow);
+    // FIA center blinking rain light
+    rect(ctx, centerX - 2, 27, 4, 4, isBraking ? '#ffffff' : '#ff1e3c');
+  } else {
+    rect(ctx, rearX + 2, 20, tlW, 4, tailColor);
+    rect(ctx, rearX + 3, 21, tlW - 3, 2, tailGlow);
+    rect(ctx, rearX + rearW - trW - 2, 20, trW, 4, tailColor);
+    rect(ctx, rearX + rearW - trW, 21, trW - 3, 2, tailGlow);
+  }
 
-  // Nitro flames out of dual exhausts
+  // License plate (omitted on hyper_lmp prototype for pure race look)
+  if (style !== 'hyper_lmp') {
+    rect(ctx, centerX - 5, 22, 10, 5, '#e8edf7');
+    rect(ctx, centerX - 3, 24, 6, 1, '#2a3552');
+  }
+
+  // Nitro flames out of exhaust points
   if (isNitro) {
-    rect(ctx, exL - 1, 32, 7, 7, '#00e5ff');
-    rect(ctx, exL + 1, 33, 3, 6, '#ffffff');
-    rect(ctx, exR - 1, 32, 7, 7, '#00e5ff');
-    rect(ctx, exR + 1, 33, 3, 6, '#ffffff');
+    const flameY = style === 'hyper_lmp' ? 21 : 32;
+    for (const ex of exhaustPoints) {
+      rect(ctx, ex - 1, flameY, 7, 7, '#00e5ff');
+      rect(ctx, ex + 1, flameY + 1, 3, 6, '#ffffff');
+    }
   }
 
   return c;
 }
 
 /**
- * Draw a detailed 16-bit side-profile sports car (Pixel Car Racer garage showcase style).
+ * Draw a detailed 16-bit side-profile sports car (Pixel Car Racer garage showcase style)
+ * with 6 unmistakable body silhouettes matching each car's bodyStyle.
  */
 export function createSideCarSprite(palette) {
   const w = 128;
   const h = 48;
   const { c, ctx } = makeCanvas(w, h);
+  const style = palette.bodyStyle || 'jdm_coupe';
+  const spStyle = palette.spoilerStyle || 'stock';
 
   // Ground shadow under car
-  rect(ctx, 10, 40, 108, 5, 'rgba(0, 0, 0, 0.55)');
-
-  // Rear wing / spoiler (left side = rear of car, right side = front)
-  rect(ctx, 12, 13, 4, 8, '#151822');
-  rect(ctx, 6, 10, 14, 4, palette.spoiler);
-  rect(ctx, 7, 10, 12, 1, palette.bodyLight);
+  rect(ctx, 8, 40, 112, 5, 'rgba(0, 0, 0, 0.55)');
 
   // Exhaust tip (rear left)
-  rect(ctx, 6, 33, 7, 4, '#94a3b8');
-  rect(ctx, 6, 34, 4, 2, '#1e293b');
+  if (style !== 'hyper_lmp') {
+    rect(ctx, 6, 33, 7, 4, '#94a3b8');
+    rect(ctx, 6, 34, 4, 2, '#1e293b');
+  }
 
-  // Main lower body silhouette
-  rect(ctx, 11, 23, 104, 13, palette.bodyDark);
-  rect(ctx, 12, 21, 102, 12, palette.body);
-  // Sloped hood & front nose
-  rect(ctx, 84, 22, 30, 10, palette.body);
-  rect(ctx, 106, 25, 11, 9, palette.bodyDark);
-  rect(ctx, 108, 26, 9, 6, palette.body);
-  // Front splitter & side skirt
-  rect(ctx, 14, 34, 102, 3, '#111827');
-  rect(ctx, 110, 34, 8, 3, '#334155');
+  // Rear Spoiler (left side = rear of car)
+  if (spStyle === 'gt_high') {
+    rect(ctx, 13, 9, 3, 14, '#111827');
+    rect(ctx, 4, 7, 17, 4, palette.spoiler);
+    rect(ctx, 5, 7, 15, 1, palette.bodyLight);
+  } else if (spStyle === 'street_white') {
+    rect(ctx, 12, 13, 4, 8, '#151822');
+    rect(ctx, 6, 10, 14, 4, '#f8fafc');
+    rect(ctx, 7, 10, 12, 1, '#ffffff');
+  } else if (spStyle !== 'clean') {
+    if (style === 'muscle_gt') {
+      // Classic short ducktail lip
+      rect(ctx, 10, 17, 9, 4, palette.spoiler);
+      rect(ctx, 11, 17, 7, 1, palette.bodyLight);
+    } else if (style === 'exotic_wedge') {
+      // Sleek low exotic wing
+      rect(ctx, 12, 16, 3, 5, '#111827');
+      rect(ctx, 6, 15, 14, 3, palette.spoiler);
+      rect(ctx, 7, 15, 12, 1, palette.bodyLight);
+    } else if (style === 'rally_hatch') {
+      // Tall WRC roof-level box wing
+      rect(ctx, 12, 9, 5, 12, palette.spoiler);
+      rect(ctx, 7, 8, 14, 4, palette.spoiler);
+      rect(ctx, 8, 8, 12, 1, palette.bodyLight);
+    } else if (style === 'cyber_drift') {
+      // Big angled twin-plane drift wing
+      rect(ctx, 11, 10, 4, 12, '#0f172a');
+      rect(ctx, 3, 8, 16, 3, palette.spoiler);
+      rect(ctx, 6, 12, 12, 2, '#1e293b');
+      rect(ctx, 4, 8, 14, 1, palette.stripe);
+    } else if (style === 'hyper_lmp') {
+      // Prototype rear wing + endplate
+      rect(ctx, 8, 13, 10, 9, palette.spoiler);
+      rect(ctx, 6, 12, 14, 3, palette.spoiler);
+      rect(ctx, 7, 12, 12, 1, palette.bodyLight);
+    } else {
+      // jdm_coupe standard street wing
+      rect(ctx, 12, 13, 4, 8, '#151822');
+      rect(ctx, 6, 10, 14, 4, palette.spoiler);
+      rect(ctx, 7, 10, 12, 1, palette.bodyLight);
+    }
+  }
 
-  // Top highlight sheen along beltline
-  rect(ctx, 14, 21, 94, 2, palette.bodyLight);
-  // Racing side stripe
-  rect(ctx, 14, 28, 96, 3, palette.stripe);
+  // === BODY & CABIN SILHOUETTES ===
+  let rearWheelX = 32;
+  let frontWheelX = 95;
 
-  // Cabin roof & pillars
-  rect(ctx, 30, 12, 46, 10, palette.bodyDark);
-  rect(ctx, 32, 11, 42, 10, palette.body);
-  rect(ctx, 36, 10, 34, 2, palette.bodyLight);
-  // Side glass & windshield
-  rect(ctx, 36, 13, 38, 8, palette.glass);
-  // B-pillar divider
-  rect(ctx, 54, 13, 3, 8, '#111827');
-  // Window glare
-  rect(ctx, 40, 14, 9, 2, 'rgba(255,255,255,0.45)');
-  rect(ctx, 60, 14, 10, 2, 'rgba(255,255,255,0.45)');
-  // Side mirror
-  rect(ctx, 72, 19, 5, 3, palette.bodyDark);
-
-  // Headlight (front right) & Taillight (rear left)
-  rect(ctx, 110, 25, 6, 4, '#fef08a');
-  rect(ctx, 113, 26, 3, 2, '#ffffff');
-  rect(ctx, 11, 24, 5, 4, '#ef4444');
-  rect(ctx, 11, 25, 3, 2, '#fca5a5');
-
-  // Side air intake vent
-  rect(ctx, 44, 25, 10, 4, '#0f172a');
+  if (style === 'muscle_gt') {
+    // Classic Muscle Fastback: thick high waist, long squared hood + hood scoop, louvered fastback
+    rect(ctx, 10, 21, 106, 15, palette.bodyDark);
+    rect(ctx, 11, 19, 104, 14, palette.body);
+    rect(ctx, 110, 22, 8, 12, palette.bodyDark);
+    rect(ctx, 112, 23, 6, 9, palette.body);
+    // Iconic raised Muscle Hood Scoop!
+    rect(ctx, 82, 16, 20, 4, palette.bodyDark);
+    rect(ctx, 84, 16, 16, 3, palette.stripe);
+    rect(ctx, 99, 17, 3, 2, '#0f172a');
+    // Beltline & stripe
+    rect(ctx, 12, 19, 100, 2, palette.bodyLight);
+    rect(ctx, 12, 27, 102, 3, palette.stripe);
+    // Fastback Cabin
+    rect(ctx, 24, 11, 52, 9, palette.bodyDark);
+    rect(ctx, 27, 10, 46, 9, palette.body);
+    rect(ctx, 32, 9, 36, 2, palette.bodyLight);
+    rect(ctx, 32, 12, 38, 7, palette.glass);
+    // Rear fastback louvers & B-pillar
+    rect(ctx, 50, 12, 3, 7, '#111827');
+    rect(ctx, 33, 13, 8, 1, '#0f172a');
+    rect(ctx, 32, 15, 9, 1, '#0f172a');
+    rect(ctx, 31, 17, 10, 1, '#0f172a');
+    rect(ctx, 56, 13, 10, 2, 'rgba(255,255,255,0.45)');
+    // Chrome front & rear bumpers + classic headlights
+    rect(ctx, 12, 34, 104, 3, '#111827');
+    rect(ctx, 114, 24, 5, 5, '#fef08a');
+    rect(ctx, 116, 25, 3, 3, '#ffffff');
+    rect(ctx, 10, 22, 4, 6, '#ef4444');
+    rect(ctx, 10, 23, 2, 4, '#fca5a5');
+  } else if (style === 'exotic_wedge') {
+    // Low Italian V12 Supercar Wedge: super low nose, forward cabin, big side intake, slatted rear deck
+    rearWheelX = 31;
+    frontWheelX = 97;
+    rect(ctx, 10, 22, 104, 14, palette.bodyDark);
+    rect(ctx, 11, 20, 96, 13, palette.body);
+    // Dramatic wedge sloping nose
+    rect(ctx, 84, 22, 32, 11, palette.body);
+    rect(ctx, 100, 25, 20, 9, palette.bodyDark);
+    rect(ctx, 104, 26, 16, 7, palette.body);
+    rect(ctx, 114, 29, 7, 5, palette.body);
+    // Splitter & side skirt
+    rect(ctx, 12, 34, 108, 3, '#0f172a');
+    rect(ctx, 113, 34, 9, 2, '#334155');
+    // Beltline & stripe
+    rect(ctx, 12, 20, 80, 2, palette.bodyLight);
+    rect(ctx, 14, 29, 98, 2, palette.stripe);
+    // Forward teardrop wedge cabin
+    rect(ctx, 40, 13, 46, 8, palette.bodyDark);
+    rect(ctx, 43, 12, 40, 8, palette.body);
+    rect(ctx, 48, 11, 28, 2, palette.bodyLight);
+    rect(ctx, 48, 14, 34, 6, palette.glass);
+    rect(ctx, 64, 14, 2, 6, '#111827');
+    rect(ctx, 54, 15, 8, 2, 'rgba(255,255,255,0.5)');
+    // Huge side V12 air scoop + rear engine louvers
+    rect(ctx, 36, 23, 18, 7, '#0b0f19');
+    rect(ctx, 38, 25, 14, 2, palette.bodyLight);
+    rect(ctx, 18, 18, 22, 3, '#1e293b');
+    // Sharp LED headlight & thin taillight
+    rect(ctx, 112, 28, 7, 3, '#e0f2fe');
+    rect(ctx, 115, 29, 4, 1, '#ffffff');
+    rect(ctx, 10, 23, 5, 3, '#ef4444');
+  } else if (style === 'rally_hatch') {
+    // Tall Boxy WRC Rally Hatchback: long flat roof + roof scoop + 3 windows + yellow rally fog lights + mudflaps
+    rearWheelX = 33;
+    frontWheelX = 94;
+    rect(ctx, 14, 21, 98, 15, palette.bodyDark);
+    rect(ctx, 15, 20, 96, 13, palette.body);
+    rect(ctx, 104, 22, 12, 12, palette.bodyDark);
+    rect(ctx, 106, 23, 10, 9, palette.body);
+    // Boxy WRC roof extending all the way back!
+    rect(ctx, 18, 10, 62, 11, palette.bodyDark);
+    rect(ctx, 20, 9, 58, 11, palette.body);
+    rect(ctx, 22, 8, 52, 2, palette.bodyLight);
+    // Roof air scoop
+    rect(ctx, 52, 6, 12, 3, palette.bodyDark);
+    rect(ctx, 62, 7, 3, 2, '#0f172a');
+    // 3 hatchback side windows (rear quarter, door, windshield)
+    rect(ctx, 23, 11, 52, 8, palette.glass);
+    rect(ctx, 38, 11, 3, 8, palette.bodyDark);
+    rect(ctx, 56, 11, 3, 8, '#111827');
+    rect(ctx, 26, 12, 8, 2, 'rgba(255,255,255,0.45)');
+    rect(ctx, 43, 12, 9, 2, 'rgba(255,255,255,0.45)');
+    // Rally racing livery stripe & number plate
+    rect(ctx, 16, 27, 94, 3, palette.stripe);
+    rect(ctx, 52, 22, 14, 9, '#f8fafc');
+    rect(ctx, 55, 24, 8, 5, '#0f172a');
+    // Front Rally yellow fog lights & bumper
+    rect(ctx, 15, 34, 100, 3, '#111827');
+    rect(ctx, 110, 24, 6, 4, '#fef08a');
+    rect(ctx, 112, 29, 5, 4, '#facc15'); // rally fog pod
+    rect(ctx, 14, 21, 4, 8, '#ef4444');
+    // Mudflaps behind wheels
+    const flapCol = palette.spoiler || '#facc15';
+    rect(ctx, rearWheelX - 12, 35, 4, 6, flapCol);
+    rect(ctx, frontWheelX - 12, 35, 4, 6, flapCol);
+  } else if (style === 'cyber_drift') {
+    // Widebody JDM Cyber Drift: long low nose with canards, riveted wide arches, sleek coupe glass, rear diffuser
+    rearWheelX = 31;
+    frontWheelX = 96;
+    rect(ctx, 10, 22, 106, 14, palette.bodyDark);
+    rect(ctx, 11, 20, 104, 13, palette.body);
+    rect(ctx, 88, 22, 29, 10, palette.body);
+    rect(ctx, 108, 26, 11, 8, palette.bodyDark);
+    rect(ctx, 110, 27, 9, 5, palette.body);
+    // Aggressive front splitter + cyber canards + rear diffuser
+    rect(ctx, 9, 34, 111, 3, '#0b0f19');
+    rect(ctx, 112, 34, 10, 2, palette.stripe);
+    rect(ctx, 111, 30, 6, 2, '#1e293b'); // front canard
+    rect(ctx, 8, 32, 9, 5, '#0b0f19'); // protruding rear diffuser
+    // Beltline & cyber slash stripe
+    rect(ctx, 13, 20, 96, 2, palette.bodyLight);
+    rect(ctx, 14, 27, 96, 3, palette.stripe);
+    // Sleek coupe cabin
+    rect(ctx, 30, 12, 48, 9, palette.bodyDark);
+    rect(ctx, 33, 11, 42, 9, palette.body);
+    rect(ctx, 37, 10, 32, 2, palette.bodyLight);
+    rect(ctx, 37, 13, 36, 7, palette.glass);
+    rect(ctx, 55, 13, 3, 7, '#111827');
+    rect(ctx, 41, 14, 9, 2, 'rgba(255,255,255,0.48)');
+    rect(ctx, 60, 14, 8, 2, 'rgba(255,255,255,0.48)');
+    // Widebody fender vent & rivets
+    rect(ctx, 46, 24, 12, 5, '#0f172a');
+    rect(ctx, 20, 24, 24, 3, palette.bodyLight);
+    rect(ctx, 84, 24, 24, 3, palette.bodyLight);
+    // Sharp Cyber Kitsune headlight & taillight
+    rect(ctx, 111, 26, 7, 3, '#38bdf8');
+    rect(ctx, 114, 27, 4, 1, '#ffffff');
+    rect(ctx, 10, 23, 6, 3, '#f43f5e');
+  } else if (style === 'hyper_lmp') {
+    // Le Mans / Hypercar Prototype: ultra-low nose, fighter-jet bubble canopy, dorsal shark-fin, longtail!
+    rearWheelX = 30;
+    frontWheelX = 97;
+    // Sculpted LMP low chassis + front wheel arch humps
+    rect(ctx, 10, 24, 108, 12, palette.bodyDark);
+    rect(ctx, 11, 22, 104, 11, palette.body);
+    // Raised aerodynamic wheel-arch humps
+    rect(ctx, 19, 19, 24, 6, palette.body);
+    rect(ctx, 21, 19, 20, 2, palette.bodyLight);
+    rect(ctx, 85, 20, 24, 6, palette.body);
+    rect(ctx, 87, 20, 20, 2, palette.bodyLight);
+    // Pointed prototype nose & huge splitter
+    rect(ctx, 106, 26, 14, 7, palette.body);
+    rect(ctx, 114, 29, 8, 5, palette.bodyDark);
+    rect(ctx, 10, 34, 112, 3, '#090d16');
+    rect(ctx, 114, 34, 10, 2, palette.stripe);
+    // Dorsal Shark Fin connecting cockpit to rear wing!
+    rect(ctx, 16, 14, 34, 8, palette.bodyDark);
+    rect(ctx, 18, 15, 30, 5, palette.stripe);
+    // Fighter-jet bubble canopy
+    rect(ctx, 44, 12, 38, 11, palette.bodyDark);
+    rect(ctx, 47, 11, 32, 11, palette.body);
+    rect(ctx, 51, 10, 22, 2, palette.bodyLight);
+    rect(ctx, 50, 13, 28, 8, palette.glass);
+    rect(ctx, 55, 14, 12, 2, 'rgba(255,255,255,0.55)');
+    // Side aero tunnel & stripe
+    rect(ctx, 44, 26, 36, 6, '#090d16');
+    rect(ctx, 46, 28, 32, 2, palette.stripe);
+    // Top-exit exhaust glow port
+    rect(ctx, 24, 18, 6, 3, '#94a3b8');
+    // Futuristic LED headlight & halo taillight
+    rect(ctx, 106, 24, 8, 3, '#fef08a');
+    rect(ctx, 109, 25, 5, 1, '#ffffff');
+    rect(ctx, 10, 25, 6, 2, '#ef4444');
+  } else {
+    // jdm_coupe (VIPER RS): classic nimble 2-door JDM street tuner with visible front intercooler
+    rect(ctx, 11, 23, 104, 13, palette.bodyDark);
+    rect(ctx, 12, 21, 102, 12, palette.body);
+    rect(ctx, 84, 22, 30, 10, palette.body);
+    rect(ctx, 106, 25, 11, 9, palette.bodyDark);
+    rect(ctx, 108, 26, 9, 6, palette.body);
+    // Exposed silver JDM front intercooler!
+    rect(ctx, 111, 31, 6, 4, '#cbd5e1');
+    rect(ctx, 112, 32, 4, 2, '#64748b');
+    rect(ctx, 14, 34, 100, 3, '#111827');
+    rect(ctx, 14, 21, 94, 2, palette.bodyLight);
+    rect(ctx, 14, 28, 96, 3, palette.stripe);
+    // Cabin roof & pillars
+    rect(ctx, 30, 12, 46, 10, palette.bodyDark);
+    rect(ctx, 32, 11, 42, 10, palette.body);
+    rect(ctx, 36, 10, 34, 2, palette.bodyLight);
+    rect(ctx, 36, 13, 38, 8, palette.glass);
+    rect(ctx, 54, 13, 3, 8, '#111827');
+    rect(ctx, 40, 14, 9, 2, 'rgba(255,255,255,0.45)');
+    rect(ctx, 60, 14, 10, 2, 'rgba(255,255,255,0.45)');
+    rect(ctx, 72, 19, 5, 3, palette.bodyDark);
+    // Headlight, Taillight & side intake
+    rect(ctx, 110, 25, 6, 4, '#fef08a');
+    rect(ctx, 113, 26, 3, 2, '#ffffff');
+    rect(ctx, 11, 24, 5, 4, '#ef4444');
+    rect(ctx, 11, 25, 3, 2, '#fca5a5');
+    rect(ctx, 44, 25, 10, 4, '#0f172a');
+  }
 
   // Wheel arches (dark cutouts)
-  rect(ctx, 21, 27, 22, 12, '#090c14');
-  rect(ctx, 84, 27, 22, 12, '#090c14');
+  rect(ctx, rearWheelX - 11, 27, 22, 12, '#090c14');
+  rect(ctx, frontWheelX - 11, 27, 22, 12, '#090c14');
 
   // Wheels + Custom Alloy Rims + Brake Calipers (rear & front)
   const sideRim = palette.wheelRim && palette.wheelRim !== '#242938' ? palette.wheelRim : '#cbd5e1';
-  for (const wx of [32, 95]) {
+  const caliperCol = style === 'hyper_lmp' ? '#facc15' : style === 'cyber_drift' ? '#00e5ff' : '#ef4444';
+  for (const wx of [rearWheelX, frontWheelX]) {
     // Tire
     rect(ctx, wx - 9, 29, 18, 14, '#11131a');
     rect(ctx, wx - 7, 27, 14, 18, '#11131a');
@@ -215,10 +676,14 @@ export function createSideCarSprite(palette) {
     rect(ctx, wx - 4, 30, 8, 12, sideRim);
     // Rim inner dark
     rect(ctx, wx - 3, 33, 6, 6, '#334155');
-    // Spokes & red brake caliper
+    // Spokes (multi-spoke for rally/hyper, 5-spoke cross for others)
     rect(ctx, wx - 1, 31, 2, 10, sideRim);
     rect(ctx, wx - 5, 35, 10, 2, sideRim);
-    rect(ctx, wx + 2, 33, 2, 3, '#ef4444');
+    if (style === 'rally_hatch' || style === 'hyper_lmp') {
+      rect(ctx, wx - 3, 32, 6, 6, sideRim);
+      rect(ctx, wx - 2, 33, 4, 4, '#1e293b');
+    }
+    rect(ctx, wx + 2, 33, 2, 3, caliperCol);
     // Center hub
     rect(ctx, wx - 1, 35, 2, 2, '#facc15');
   }
@@ -757,6 +1222,7 @@ export function buildSpriteBank(cars, aiDrivers) {
   // AI car sprites in all steer (-2..2) and normal/brake/nitro states
   const aiCars = aiDrivers.map((d) => {
     const pal = {
+      bodyStyle: d.bodyStyle || 'jdm_coupe',
       body: d.color,
       bodyDark: d.dark,
       bodyLight: d.light,
