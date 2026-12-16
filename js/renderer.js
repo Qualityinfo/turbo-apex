@@ -160,20 +160,29 @@ export class GameRenderer {
       fctx.closePath();
       fctx.fill();
 
-      // Sunlit mountain ridge highlight facets baked into farTile (0 per-frame cost!)
-      fctx.fillStyle = cfg.id === 'alpine' ? 'rgba(241, 245, 249, 0.55)' : 'rgba(255, 224, 160, 0.16)';
+      // Sunlit mountain ridge highlight + shaded far slope facets baked into farTile (0 per-frame cost!)
       for (let rx = 0; rx < 320; rx += 64) {
         const peak = 26 + Math.abs(Math.sin((rx / 320) * Math.PI * 2)) * 42;
+        // Shaded left slope
+        fctx.fillStyle = 'rgba(10, 16, 36, 0.22)';
         fctx.beginPath();
         fctx.moveTo(rx, horizon - peak);
-        fctx.lineTo(rx + 14, horizon - peak * 0.72);
-        fctx.lineTo(rx - 6, horizon - peak * 0.76);
+        fctx.lineTo(rx - 22, horizon - peak * 0.42);
+        fctx.lineTo(rx - 2, horizon - peak * 0.48);
+        fctx.closePath();
+        fctx.fill();
+        // Sunlit right ridge
+        fctx.fillStyle = cfg.id === 'alpine' ? 'rgba(241, 245, 249, 0.62)' : 'rgba(255, 232, 178, 0.22)';
+        fctx.beginPath();
+        fctx.moveTo(rx, horizon - peak);
+        fctx.lineTo(rx + 16, horizon - peak * 0.68);
+        fctx.lineTo(rx - 4, horizon - peak * 0.74);
         fctx.closePath();
         fctx.fill();
       }
     }
 
-    // Pre-render seamless mid-ground hills tile (240px wide)
+    // Pre-render seamless mid-ground hills tile (240px wide) with subtle sunlit rim
     const midTile = document.createElement('canvas');
     midTile.width = 240;
     midTile.height = 48;
@@ -188,6 +197,16 @@ export class GameRenderer {
     mctx.lineTo(240, 48);
     mctx.closePath();
     mctx.fill();
+    // Subtle top ridge rim light
+    mctx.strokeStyle = cfg.isNight ? 'rgba(56, 189, 248, 0.22)' : 'rgba(255, 248, 214, 0.18)';
+    mctx.lineWidth = 1.5;
+    mctx.beginPath();
+    for (let rx = 0; rx <= 240; rx += 40) {
+      const h = cfg.id === 'coast' ? 10 : 12 + Math.abs(Math.cos((rx / 240) * Math.PI * 2)) * 22;
+      if (rx === 0) mctx.moveTo(rx, 44 - h);
+      else mctx.lineTo(rx, 44 - h);
+    }
+    mctx.stroke();
 
     const cached = { farTile, midTile };
     this.backdropCache[cfg.id] = cached;
@@ -392,7 +411,7 @@ export class GameRenderer {
         continue;
       }
 
-      this.renderSegment(ctx, seg, n);
+      this.renderSegment(ctx, seg, n, engine.weatherWetness || 0);
       maxy = seg.p2.screen.y;
     }
 
@@ -754,7 +773,7 @@ export class GameRenderer {
       if (seg.p1.camera.z <= 24 || seg.p2.camera.z <= 24 || seg.p2.screen.y >= seg.p1.screen.y || seg.p2.screen.y >= maxy || seg.p1.screen.y < -60) {
         continue;
       }
-      this.renderSegment(ctx, seg, n);
+      this.renderSegment(ctx, seg, n, engine.weatherWetness || 0);
       maxy = seg.p2.screen.y;
     }
 
@@ -940,37 +959,52 @@ export class GameRenderer {
     ctx.fillStyle = grads.sky;
     ctx.fillRect(-32, -32, CANVAS_WIDTH + 64, horizon + 36);
 
-    // Stars for night track, or slow drifting 16-bit pixel clouds for daytime tracks
+    // Twinkling multi-tone stars for night tracks, or 2-layer sunlit 16-bit pixel clouds for daytime tracks
     if (cfg.isNight) {
-      ctx.fillStyle = '#e2e8f0';
-      for (let i = 0; i < 48; i++) {
+      const twinklePhase = Math.floor(this.now * 0.004);
+      for (let i = 0; i < 52; i++) {
         const sx = ((i * 97 - skyOffset * 0.6) % CANVAS_WIDTH + CANVAS_WIDTH) % CANVAS_WIDTH;
         const sy = (i * 37) % (horizon - 30);
-        ctx.fillRect(Math.floor(sx), sy, i % 3 === 0 ? 2 : 1, i % 3 === 0 ? 2 : 1);
+        const twinkle = ((i + twinklePhase) % 7 === 0);
+        ctx.fillStyle = twinkle ? '#ffffff' : i % 5 === 0 ? '#93c5fd' : i % 7 === 0 ? '#fde68a' : '#cbd5e1';
+        const sz = twinkle || i % 4 === 0 ? 2 : 1;
+        ctx.fillRect(Math.floor(sx), sy, sz, sz);
       }
     } else {
-      const cloudDrift = this.now * 0.004;
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
-      for (let i = 0; i < 4; i++) {
-        const cw = 46 + (i % 3) * 18;
-        const cx = (((i * 175 - skyOffset * 0.8 + cloudDrift * (0.7 + i * 0.15)) % (CANVAS_WIDTH + 100)) + CANVAS_WIDTH + 100) % (CANVAS_WIDTH + 100) - 50;
-        const cy = 22 + (i * 23) % Math.max(24, horizon - 72);
-        ctx.fillRect(Math.round(cx), cy, cw, 6);
-        ctx.fillRect(Math.round(cx + 8), cy - 4, cw - 16, 4);
+      const cloudDrift = this.now * 0.0042;
+      for (let i = 0; i < 5; i++) {
+        const cw = 48 + (i % 3) * 20;
+        const cx = (((i * 155 - skyOffset * 0.78 + cloudDrift * (0.65 + i * 0.14)) % (CANVAS_WIDTH + 120)) + CANVAS_WIDTH + 120) % (CANVAS_WIDTH + 120) - 60;
+        const cy = 18 + (i * 21) % Math.max(26, horizon - 74);
+        const rcx = Math.round(cx);
+        // Shaded cloud underbelly
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.12)';
+        ctx.fillRect(rcx + 3, cy + 5, cw - 4, 3);
+        // Main cloud body
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.18)';
+        ctx.fillRect(rcx, cy, cw, 6);
+        ctx.fillRect(rcx + 8, cy - 4, cw - 16, 4);
+        // Bright sunlit cloud cap
+        ctx.fillStyle = 'rgba(255, 252, 230, 0.22)';
+        ctx.fillRect(rcx + 12, cy - 5, Math.max(10, cw - 28), 2);
       }
     }
 
-    // Retro Sun / Moon with subtle 16-bit OutRun horizon scan-slits
+    // Retro Sun / Moon with subtle 16-bit OutRun horizon scan-slits or lunar craters
     const sunX = (((CANVAS_WIDTH * 0.52 - skyOffset * 1.4) % (CANVAS_WIDTH + 120)) + CANVAS_WIDTH + 120) % (CANVAS_WIDTH + 120) - 60;
     const sunY = Math.floor(horizon * cfg.sunY);
     ctx.fillStyle = cfg.sunGlow;
-    ctx.globalAlpha = 0.22;
+    ctx.globalAlpha = 0.14;
     ctx.beginPath();
-    ctx.arc(sunX, sunY, 48, 0, Math.PI * 2);
+    ctx.arc(sunX, sunY, 64, 0, Math.PI * 2);
     ctx.fill();
-    ctx.globalAlpha = 0.36;
+    ctx.globalAlpha = 0.24;
     ctx.beginPath();
-    ctx.arc(sunX, sunY, 34, 0, Math.PI * 2);
+    ctx.arc(sunX, sunY, 46, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 0.38;
+    ctx.beginPath();
+    ctx.arc(sunX, sunY, 33, 0, Math.PI * 2);
     ctx.fill();
     ctx.globalAlpha = 1;
     ctx.fillStyle = cfg.sunColor;
@@ -982,6 +1016,12 @@ export class GameRenderer {
       ctx.fillRect(Math.round(sunX - 27), sunY + 8, 54, 2);
       ctx.fillRect(Math.round(sunX - 27), sunY + 14, 54, 3);
       ctx.fillRect(Math.round(sunX - 27), sunY + 20, 54, 3);
+    } else {
+      // Subtle 16-bit lunar craters
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.28)';
+      ctx.fillRect(Math.round(sunX - 9), sunY - 7, 6, 5);
+      ctx.fillRect(Math.round(sunX + 5), sunY + 3, 7, 5);
+      ctx.fillRect(Math.round(sunX - 4), sunY + 9, 4, 4);
     }
 
     // Far & mid parallax layers (pre-rendered offscreen tiles: 2-3 drawImage calls instead of 400+ fillRects!)
@@ -1005,7 +1045,7 @@ export class GameRenderer {
     ctx.fillRect(-32, horizon - 18, CANVAS_WIDTH + 64, 30);
   }
 
-  renderSegment(ctx, seg, distIdx = 99) {
+  renderSegment(ctx, seg, distIdx = 99, wetness = 0) {
     const p1 = seg.p1.screen;
     const p2 = seg.p2.screen;
     const y1 = Math.min(CANVAS_HEIGHT + 60, p1.y + 1); // clamp prevents 100,000px fillRect crashes!
@@ -1028,17 +1068,28 @@ export class GameRenderer {
     // Road surface
     drawPolygon(ctx, p1.x - p1.w, y1, p1.x + p1.w, y1, p2.x + p2.w, y2, p2.x - p2.w, y2, seg.color.road);
 
-    // Subtle dark rubber racing-groove & crisp shoulder edge lines on near/mid asphalt (aggressively culled at distance!)
+    // Subtle dark rubber racing-groove, wet rain specular sheen & crisp shoulder edge lines on near/mid asphalt
     if (distIdx < (this.isMobile ? 42 : 58) && !seg.isStartLine && y1 - y2 >= 0.9) {
       if (!this.isMobile && this.perfScale >= 0.92 && distIdx < 45) {
         const gw1 = p1.w * 0.72;
         const gw2 = p2.w * 0.72;
-        drawPolygon(ctx, p1.x - gw1, y1, p1.x + gw1, y1, p2.x + gw2, y2, p2.x - gw2, y2, 'rgba(0, 0, 0, 0.06)');
+        drawPolygon(ctx, p1.x - gw1, y1, p1.x + gw1, y1, p2.x + gw2, y2, p2.x - gw2, y2, 'rgba(0, 0, 0, 0.065)');
+      }
+      // Glossy wet-road center reflection when raining
+      if (wetness > 0.18 && distIdx < 50 && seg.index % 2 === 0) {
+        const sw1 = p1.w * 0.34;
+        const sw2 = p2.w * 0.34;
+        drawPolygon(
+          ctx,
+          p1.x - sw1, y1, p1.x + sw1, y1,
+          p2.x + sw2, y2, p2.x - sw2, y2,
+          `rgba(165, 220, 255, ${(wetness * 0.11).toFixed(3)})`
+        );
       }
 
       const e1 = Math.max(1, l1 * 0.85);
       const e2 = Math.max(0.8, l2 * 0.85);
-      const edgeCol = 'rgba(241, 245, 249, 0.55)';
+      const edgeCol = 'rgba(241, 245, 249, 0.58)';
       drawPolygon(ctx, p1.x - p1.w, y1, p1.x - p1.w + e1, y1, p2.x - p2.w + e2, y2, p2.x - p2.w, y2, edgeCol);
       drawPolygon(ctx, p1.x + p1.w - e1, y1, p1.x + p1.w, y1, p2.x + p2.w, y2, p2.x + p2.w - e2, y2, edgeCol);
     }

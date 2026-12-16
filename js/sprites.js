@@ -387,6 +387,10 @@ export function createCarSprite(palette, steer = 0, options = {}) {
     rect(ctx, centerX - 3, 24, 6, 1, '#2a3552');
   }
 
+  // Crisp metallic paint specular sheen & lower bumper contrast lip
+  rect(ctx, rearX + 4, bodyTop, Math.max(8, rearW - 8), 1, 'rgba(255, 255, 255, 0.34)');
+  rect(ctx, rearX + 1, 26, rearW - 2, 1, 'rgba(0, 0, 0, 0.38)');
+
   // Nitro flames out of exhaust points
   if (isNitro) {
     const flameY = style === 'hyper_lmp' ? 21 : 32;
@@ -684,9 +688,13 @@ export function createSideCarSprite(palette) {
       rect(ctx, wx - 2, 33, 4, 4, '#1e293b');
     }
     rect(ctx, wx + 2, 33, 2, 3, caliperCol);
-    // Center hub
+    // Center hub + subtle tire sidewall sheen
     rect(ctx, wx - 1, 35, 2, 2, '#facc15');
+    rect(ctx, wx - 6, 28, 12, 1, 'rgba(255, 255, 255, 0.14)');
   }
+
+  // Crisp showroom top specular highlight across body beltline
+  rect(ctx, 18, 21, 86, 1, 'rgba(255, 255, 255, 0.24)');
 
   return c;
 }

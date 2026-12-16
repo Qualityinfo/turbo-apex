@@ -1,6 +1,6 @@
-// TURBO APEX 16 — PWA Service Worker v17 (Organized Home Screen Menu)
+// TURBO APEX 16 — PWA Service Worker v18 (General Graphics Refinement)
 
-const CACHE_NAME = 'turbo-apex-16-pwa-v17';
+const CACHE_NAME = 'turbo-apex-16-pwa-v18';
 const CORE_ASSETS = [
   './',
   './index.html',
