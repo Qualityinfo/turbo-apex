@@ -1,6 +1,6 @@
-// TURBO APEX 16 — PWA Service Worker v8 (GTA Chase Cam Open World Build)
+// TURBO APEX 16 — PWA Service Worker v9 (Open World Graphics Upgrade)
 
-const CACHE_NAME = 'turbo-apex-16-pwa-v8';
+const CACHE_NAME = 'turbo-apex-16-pwa-v9';
 const CORE_ASSETS = [
   './',
   './index.html',

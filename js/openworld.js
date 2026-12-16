@@ -128,7 +128,54 @@ export class OpenWorldEngine {
 
     this.buildings = this.buildCityBlocks();
     this.roadPolys = this.buildRoadSegments();
+    this.props = this.buildDistrictProps();
+    this.trafficLights = this.buildTrafficLightPosts();
     this.resetSession();
+  }
+
+  buildDistrictProps() {
+    const props = [];
+    // Pine trees in Serra (NW), Palm trees in Porto (SE), Containers in Docas (SW), Neon Totems in Centro (NE)
+    for (let i = 0; i < 14; i++) {
+      const x = 90 + ((i * 197) % 1040);
+      const y = 90 + ((i * 131) % 780);
+      if (!this.isOnRoad(x, y)) props.push({ kind: 'pine', x, y });
+    }
+    for (let i = 0; i < 12; i++) {
+      const x = 1280 + ((i * 181) % 1020);
+      const y = 1020 + ((i * 149) % 700);
+      if (!this.isOnRoad(x, y)) props.push({ kind: 'palm', x, y });
+    }
+    const contCols = ['#ef4444', '#facc15', '#3b82f6', '#f97316'];
+    for (let i = 0; i < 10; i++) {
+      const x = 110 + ((i * 211) % 1000);
+      const y = 1040 + ((i * 137) % 660);
+      if (!this.isOnRoad(x, y)) props.push({ kind: 'container', x, y, col: contCols[i % contCols.length] });
+    }
+    const neonCols = ['#00e5ff', '#ff2e93', '#32ff7e', '#facc15'];
+    for (let i = 0; i < 10; i++) {
+      const x = 1260 + ((i * 173) % 1020);
+      const y = 110 + ((i * 157) % 760);
+      if (!this.isOnRoad(x, y)) props.push({ kind: 'totem', x, y, col: neonCols[i % neonCols.length] });
+    }
+    // Streetlights along main avenues
+    for (const rx of ROAD_XS) {
+      for (let y = 160; y < WORLD_H - 120; y += 260) {
+        props.push({ kind: 'lamp', x: rx + ROAD_HALF + 10, y });
+      }
+    }
+    return props;
+  }
+
+  buildTrafficLightPosts() {
+    const posts = [];
+    for (const rx of ROAD_XS) {
+      for (const ry of ROAD_YS) {
+        posts.push({ x: rx + ROAD_HALF + 12, y: ry - ROAD_HALF - 12, axis: 'ns' });
+        posts.push({ x: rx - ROAD_HALF - 12, y: ry + ROAD_HALF + 12, axis: 'ew' });
+      }
+    }
+    return posts;
   }
 
   loadState(saved) {
@@ -249,12 +296,15 @@ export class OpenWorldEngine {
           }
           const pal = palettes[(gx + gy * 2 + idx) % palettes.length];
           const height3d = isDowntown ? 115 + ((gx + idx) % 3) * 38 : isMountain ? 58 : 75 + (idx % 2) * 28;
+          const signs = ['APEX', 'TURBO', '24H', 'DRIFT', 'NEON', 'NITRO'];
           blocks.push({
             x: sp.x, y: sp.y, w: sp.w, h: sp.h,
             cx: sp.x + sp.w * 0.5, cy: sp.y + sp.h * 0.5,
             height3d,
             wall: pal.wall, wallDark: pal.wallDark, roof: pal.roof, trim: pal.trim,
             isNeon: isDowntown,
+            sign: isDowntown || idx === 0 ? signs[(gx * 3 + gy + idx) % signs.length] : null,
+            hasAntenna: height3d >= 95,
           });
         });
       }
@@ -486,16 +536,20 @@ export class OpenWorldEngine {
     if (this.weatherTimer <= 0) {
       if (this.weatherState === 'clear') {
         this.weatherState = 'sunset';
-        this.weatherTimer = 26;
+        this.weatherTimer = 24;
         this.triggerBanner('🌇 ENTARDECER EM APEX CITY!', '#fb923c', 2.0);
       } else if (this.weatherState === 'sunset') {
+        this.weatherState = 'night';
+        this.weatherTimer = 28;
+        this.triggerBanner('🌃 NOITE NEON! FARÓIS LIGADOS!', '#00e5ff', 2.2);
+      } else if (this.weatherState === 'night') {
         this.weatherState = 'rain';
-        this.weatherTimer = 26;
-        this.triggerBanner('🌧️ CHUVA NA CIDADE! PISTA ESCORREGADIA', '#38bdf8', 2.2);
+        this.weatherTimer = 24;
+        this.triggerBanner('🌧️ CHUVA NOTURNA! REFLEXOS NA PISTA', '#38bdf8', 2.2);
       } else {
         this.weatherState = 'clear';
-        this.weatherTimer = 32;
-        this.triggerBanner('☀️ TEMPO LIMPO NOVAMENTE!', '#facc15', 1.8);
+        this.weatherTimer = 30;
+        this.triggerBanner('☀️ AMANHECEU EM APEX CITY!', '#facc15', 1.8);
       }
     }
     const targetRain = this.weatherState === 'rain' ? 0.85 : 0;
@@ -868,53 +922,96 @@ export class OpenWorldEngine {
     ctx.save();
     ctx.translate(Math.round(shakeX), Math.round(shakeY));
 
-    // 1. Dynamic 360° Sky, Sun, Clouds & Distant Skyline (rotates smoothly with camAngle!)
+    // 1. Dynamic 360° Sky, Stars/Moon/Sun, Clouds & Distant Skyline (rotates smoothly with camAngle!)
     const isSunset = this.weatherState === 'sunset';
+    const isNight = this.weatherState === 'night';
     const isRain = this.weatherState === 'rain';
+    const isDark = isNight || isRain || p.inTunnel;
     const isDowntown = distInfo.id === 'downtown';
     const skyGrad = ctx.createLinearGradient(0, 0, 0, HORIZON_Y);
     if (p.inTunnel) {
-      skyGrad.addColorStop(0, '#090d16');
+      skyGrad.addColorStop(0, '#070a12');
       skyGrad.addColorStop(1, '#1e293b');
     } else if (isRain) {
-      skyGrad.addColorStop(0, '#0f172a');
-      skyGrad.addColorStop(1, '#334155');
+      skyGrad.addColorStop(0, '#091020');
+      skyGrad.addColorStop(1, '#26354d');
+    } else if (isNight) {
+      skyGrad.addColorStop(0, '#050817');
+      skyGrad.addColorStop(0.65, '#0f1b3d');
+      skyGrad.addColorStop(1, '#2b1b4d');
     } else if (isSunset) {
       skyGrad.addColorStop(0, '#311042');
       skyGrad.addColorStop(0.6, '#b83254');
       skyGrad.addColorStop(1, '#fb923c');
     } else if (isDowntown) {
-      skyGrad.addColorStop(0, '#090d24');
-      skyGrad.addColorStop(1, '#1e3a8a');
+      skyGrad.addColorStop(0, '#0c1b44');
+      skyGrad.addColorStop(1, '#2563eb');
     } else {
-      skyGrad.addColorStop(0, '#0ea5e9');
+      skyGrad.addColorStop(0, '#0284c7');
       skyGrad.addColorStop(1, '#7dd3fc');
     }
     ctx.fillStyle = skyGrad;
     ctx.fillRect(-16, -16, CANVAS_WIDTH + 32, HORIZON_Y + 20);
 
-    // 360° Sun / Distant Mountains & City Skyline silhouette
+    // 360° Stars (Night), Moon / Sun, & Distant Skyline / Mountains
     const yawShift = ((this.camAngle / (Math.PI * 2)) * 960) % 960;
+    if (!p.inTunnel && isNight) {
+      ctx.fillStyle = '#e2e8f0';
+      for (let i = 0; i < 36; i++) {
+        const sx = (((i * 89 - yawShift * 0.45) % CANVAS_WIDTH) + CANVAS_WIDTH) % CANVAS_WIDTH;
+        const sy = 10 + (i * 31) % (HORIZON_Y - 34);
+        ctx.fillRect(Math.round(sx), sy, i % 3 === 0 ? 2 : 1, i % 3 === 0 ? 2 : 1);
+      }
+    }
     if (!p.inTunnel && !isRain) {
       const sunX = (((320 - yawShift) % 960) + 960) % 960 - 160;
       if (sunX > -60 && sunX < CANVAS_WIDTH + 60) {
-        ctx.fillStyle = isSunset ? '#fde047' : '#fef9c3';
+        ctx.fillStyle = isNight ? 'rgba(226, 232, 240, 0.22)' : isSunset ? 'rgba(253, 224, 71, 0.25)' : 'rgba(254, 249, 195, 0.22)';
         ctx.beginPath();
-        ctx.arc(sunX, isSunset ? HORIZON_Y - 26 : 56, isSunset ? 28 : 20, 0, Math.PI * 2);
+        ctx.arc(sunX, isSunset ? HORIZON_Y - 26 : 52, isSunset ? 42 : 32, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = isNight ? '#f8fafc' : isSunset ? '#fde047' : '#fef9c3';
+        ctx.beginPath();
+        ctx.arc(sunX, isSunset ? HORIZON_Y - 26 : 52, isSunset ? 28 : 19, 0, Math.PI * 2);
         ctx.fill();
       }
     }
-    // Distant mountain / skyline ridge parallax
-    ctx.fillStyle = isDowntown ? '#0f1730' : isSunset ? '#2e1638' : '#1e3a34';
+    // Distant mountain / neon skyline silhouette
+    ctx.fillStyle = isNight || isDowntown ? '#0b1229' : isSunset ? '#2e1638' : '#1e3a34';
     for (let i = 0; i < 16; i++) {
       const bx = (((i * 64 - yawShift) % 1024) + 1024) % 1024 - 100;
-      const bh = 18 + ((i * 29) % 42);
+      const bh = 20 + ((i * 29) % 44);
       ctx.fillRect(Math.round(bx), HORIZON_Y - bh, 52, bh + 2);
+      if (isNight || isDowntown) {
+        ctx.fillStyle = i % 2 === 0 ? '#00e5ff' : '#ff2e93';
+        ctx.fillRect(Math.round(bx), HORIZON_Y - bh, 52, 2);
+        ctx.fillStyle = isNight || isDowntown ? '#0b1229' : '#1e3a34';
+      }
     }
 
-    // 2. Ground Plane below Horizon
-    ctx.fillStyle = p.inTunnel ? '#0f172a' : distInfo.ground;
+    // 2. Ground Plane below Horizon (Harbor adds sparkling ocean strip along the horizon!)
+    ctx.fillStyle = p.inTunnel ? '#0f172a' : isNight ? '#111829' : distInfo.ground;
     ctx.fillRect(-16, HORIZON_Y, CANVAS_WIDTH + 32, CANVAS_HEIGHT - HORIZON_Y + 24);
+    if (!p.inTunnel && distInfo.id === 'harbor') {
+      ctx.fillStyle = isNight ? '#0c2342' : '#0284c7';
+      ctx.fillRect(-16, HORIZON_Y, CANVAS_WIDTH + 32, 24);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.25)';
+      for (let i = 0; i < 10; i++) {
+        const wx = (((i * 73 + this.now * 0.02 - yawShift * 0.6) % CANVAS_WIDTH) + CANVAS_WIDTH) % CANVAS_WIDTH;
+        ctx.fillRect(Math.round(wx), HORIZON_Y + 5 + (i % 3) * 6, 18, 2);
+      }
+    }
+
+    // Soft Horizon Depth Fog (hides distant pop-in & adds cinematic atmosphere!)
+    if (!p.inTunnel) {
+      const fogGrad = ctx.createLinearGradient(0, HORIZON_Y - 18, 0, HORIZON_Y + 26);
+      const fogRgb = isNight ? '15, 23, 56' : isSunset ? '249, 115, 22' : isRain ? '51, 65, 85' : '125, 211, 252';
+      fogGrad.addColorStop(0, `rgba(${fogRgb}, 0)`);
+      fogGrad.addColorStop(0.5, `rgba(${fogRgb}, 0.42)`);
+      fogGrad.addColorStop(1, `rgba(${fogRgb}, 0)`);
+      ctx.fillStyle = fogGrad;
+      ctx.fillRect(-16, HORIZON_Y - 18, CANVAS_WIDTH + 32, 44);
+    }
 
     // 3. Projected 3D Streets, Shortcuts, Tunnels & Elevated Overpasses!
     const viewDist = this.isMobile ? 640 : 860;
@@ -942,7 +1039,13 @@ export class OpenWorldEngine {
         : seg.kind === 'shortcut'
         ? (hasAdvGps ? '#4c4620' : '#374151')
         : roadCol;
-      const stroke = seg.kind === 'overpass' ? '#cbd5e1' : (seg.kind === 'shortcut' || seg.kind === 'tunnel') && hasAdvGps ? '#facc15' : null;
+      const stroke = seg.kind === 'overpass'
+        ? '#cbd5e1'
+        : (seg.kind === 'shortcut' || seg.kind === 'tunnel') && hasAdvGps
+        ? '#facc15'
+        : seg.kind === 'road' && fwd < 480
+        ? '#64748b'
+        : null;
       this.drawSafePoly(ctx, [p1, p2, p3, p4], col, stroke);
 
       // Center yellow lane stripe on main avenues
@@ -972,6 +1075,26 @@ export class OpenWorldEngine {
       if (fwd < 35 || fwd > viewDist) continue;
       if (Math.abs(-dx * sinA + dy * cosA) > fwd * 1.25 + 120) continue;
       drawList.push({ type: 'building', fwd, obj: b });
+    }
+
+    // District 3D Props (Pines, Palms, Containers, Neon Totems, Streetlights)
+    for (const prp of this.props) {
+      const dx = prp.x - camX;
+      const dy = prp.y - camY;
+      const fwd = dx * cosA + dy * sinA;
+      if (fwd < 22 || fwd > viewDist * 0.85) continue;
+      if (Math.abs(-dx * sinA + dy * cosA) > fwd * 1.15 + 60) continue;
+      drawList.push({ type: 'prop', fwd, obj: prp });
+    }
+
+    // Physical 3D Traffic Light Towers at intersections
+    for (const tl of this.trafficLights) {
+      const dx = tl.x - camX;
+      const dy = tl.y - camY;
+      const fwd = dx * cosA + dy * sinA;
+      if (fwd < 22 || fwd > 520) continue;
+      if (Math.abs(-dx * sinA + dy * cosA) > fwd * 1.15 + 40) continue;
+      drawList.push({ type: 'tlight', fwd, obj: tl });
     }
 
     // Traffic NPCs
@@ -1038,7 +1161,11 @@ export class OpenWorldEngine {
     for (let i = 0; i < drawList.length; i++) {
       const item = drawList[i];
       if (item.type === 'building') {
-        this.renderBuilding3D(ctx, item.obj, camX, camY, camZ, cosA, sinA);
+        this.renderBuilding3D(ctx, item.obj, camX, camY, camZ, cosA, sinA, isDark, isRain);
+      } else if (item.type === 'prop') {
+        this.renderProp3D(ctx, item.obj, camX, camY, camZ, cosA, sinA, isDark);
+      } else if (item.type === 'tlight') {
+        this.renderTrafficLight3D(ctx, item.obj, camX, camY, camZ, cosA, sinA);
       } else if (item.type === 'npc' || item.type === 'cop' || item.type === 'rival') {
         const obj = item.obj;
         const pr = this.projectWorld(obj.x, obj.y, 0, camX, camY, camZ, cosA, sinA);
@@ -1108,8 +1235,46 @@ export class OpenWorldEngine {
       ctx.fillRect(CANVAS_WIDTH / 2 - 42, Math.round(14 + lPhase * 28), 84, 4);
     }
 
-    // 6. GTA San Andreas 3rd-Person Player Car at Bottom-Center (with Neon, Spoiler, Wheels, Brake Glow & Nitro!)
-    this.renderChasePlayerCar(ctx);
+    // 5B. Headlight Beams on road at Night, Rain, or inside Tunnels + Police Siren Ground Reflection!
+    if (isDark) {
+      const hlGrad = ctx.createLinearGradient(CANVAS_WIDTH / 2, CANVAS_HEIGHT - 60, CANVAS_WIDTH / 2, HORIZON_Y + 12);
+      hlGrad.addColorStop(0, 'rgba(255, 250, 210, 0.24)');
+      hlGrad.addColorStop(1, 'rgba(255, 250, 210, 0)');
+      ctx.fillStyle = hlGrad;
+      ctx.beginPath();
+      ctx.moveTo(CANVAS_WIDTH / 2 - 44, CANVAS_HEIGHT - 55);
+      ctx.lineTo(CANVAS_WIDTH / 2 + 44, CANVAS_HEIGHT - 55);
+      ctx.lineTo(CANVAS_WIDTH / 2 + 170, HORIZON_Y + 12);
+      ctx.lineTo(CANVAS_WIDTH / 2 - 170, HORIZON_Y + 12);
+      ctx.closePath();
+      ctx.fill();
+    }
+    if (p.wantedLevel > 0 && this.police.length > 0) {
+      const copFlash = Math.floor(this.now / 140) % 2 === 0;
+      ctx.fillStyle = copFlash ? 'rgba(239, 68, 68, 0.14)' : 'rgba(56, 189, 248, 0.14)';
+      ctx.fillRect(0, CANVAS_HEIGHT - 96, CANVAS_WIDTH, 96);
+    }
+
+    // 5C. Nitro Kinetic Speed Lines around screen edges!
+    if (p.nitroActive) {
+      const tL = this.now * 0.02;
+      ctx.strokeStyle = 'rgba(0, 229, 255, 0.55)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      const lCount = this.isMobile ? 8 : 14;
+      for (let i = 0; i < lCount; i++) {
+        const ang = (i / lCount) * Math.PI * 2;
+        const ph = (tL + i * 0.37) % 1;
+        const r1 = 190 + ph * 95;
+        const r2 = r1 + 52;
+        ctx.moveTo(CANVAS_WIDTH / 2 + Math.cos(ang) * r1, CANVAS_HEIGHT * 0.48 + Math.sin(ang) * r1 * 0.65);
+        ctx.lineTo(CANVAS_WIDTH / 2 + Math.cos(ang) * r2, CANVAS_HEIGHT * 0.48 + Math.sin(ang) * r2 * 0.65);
+      }
+      ctx.stroke();
+    }
+
+    // 6. GTA San Andreas 3rd-Person Player Car at Bottom-Center (with Drift Skidmarks, Neon, Spoiler, Wheels, Brake Flares & Nitro!)
+    this.renderChasePlayerCar(ctx, isRain);
 
     // 7. Screen-space Particles & Cartoon Impact Pops
     for (const pt of this.particles) {
@@ -1150,8 +1315,7 @@ export class OpenWorldEngine {
     this.renderHUD(ctx, distInfo);
   }
 
-  renderBuilding3D(ctx, b, camX, camY, camZ, cosA, sinA) {
-    // Project building center as a fast crisp 3D extruded prism facing the camera!
+  renderBuilding3D(ctx, b, camX, camY, camZ, cosA, sinA, isDark = false, isRain = false) {
     const base = this.projectWorld(b.cx, b.cy, 0, camX, camY, camZ, cosA, sinA);
     const top = this.projectWorld(b.cx, b.cy, b.height3d, camX, camY, camZ, cosA, sinA);
     if (!base || !top) return;
@@ -1163,30 +1327,151 @@ export class OpenWorldEngine {
     const w = Math.round(bw);
     const h = Math.round(bh);
 
-    // Main front facade + darker side depth bevel for authentic 3D feel!
+    // Wet rain mirror reflection beneath neon buildings!
+    if (isRain && w >= 20) {
+      ctx.fillStyle = b.trim;
+      ctx.globalAlpha = 0.14;
+      ctx.fillRect(x + 4, y + h, Math.max(4, w - 8), Math.min(28, Math.round(h * 0.25)));
+      ctx.globalAlpha = 1;
+    }
+
+    // Main front facade + darker side depth bevel
     ctx.fillStyle = b.wall;
     ctx.fillRect(x, y, w, h);
     ctx.fillStyle = b.wallDark;
     ctx.fillRect(x + Math.round(w * 0.78), y, Math.round(w * 0.22), h);
     // Neon rooftop trim
     ctx.fillStyle = b.trim;
-    ctx.fillRect(x, y, w, Math.max(2, Math.round(bh * 0.04)));
+    ctx.fillRect(x, y, w, Math.max(2, Math.round(bh * 0.045)));
 
-    // Lit 16-bit windows when building is close enough
+    // Blinking rooftop radio antenna on tall towers
+    if (b.hasAntenna && w >= 22) {
+      const ax = x + Math.round(w * 0.38);
+      const ah = Math.min(24, Math.max(8, Math.round(h * 0.18)));
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillRect(ax, y - ah, 2, ah);
+      if (Math.floor(this.now / 450 + b.x) % 2 === 0) {
+        ctx.fillStyle = '#ff3b6b';
+        ctx.fillRect(ax - 1, y - ah - 2, 4, 4);
+      }
+    }
+
+    // Glowing Neon Billboard Sign ("APEX", "TURBO", "24H", "DRIFT")
+    if (b.sign && w >= 38 && h >= 40) {
+      const sw = Math.min(w - 10, 56);
+      const sh = 14;
+      const sx = x + Math.round((w * 0.78 - sw) * 0.5);
+      const sy = y + 8;
+      ctx.fillStyle = 'rgba(8, 12, 26, 0.90)';
+      ctx.fillRect(sx, sy, sw, sh);
+      ctx.strokeStyle = b.trim;
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(sx, sy, sw, sh);
+      ctx.font = 'bold 8px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = b.trim;
+      ctx.fillText(b.sign, sx + sw / 2, sy + 10);
+      ctx.textAlign = 'left';
+    }
+
+    // Lit 16-bit windows (brighter at Night / Rain!)
     if (w >= 26 && h >= 26) {
-      ctx.fillStyle = b.isNeon ? 'rgba(0, 229, 255, 0.52)' : 'rgba(250, 204, 21, 0.36)';
+      ctx.fillStyle = isDark
+        ? (b.isNeon ? 'rgba(0, 229, 255, 0.78)' : 'rgba(250, 204, 21, 0.68)')
+        : (b.isNeon ? 'rgba(0, 229, 255, 0.45)' : 'rgba(250, 204, 21, 0.30)');
       const cols = Math.min(4, Math.floor(w / 14));
-      const rows = Math.min(5, Math.floor(h / 16));
+      const rows = Math.min(5, Math.floor((h - 24) / 14));
       const padX = Math.max(3, Math.floor((w * 0.72) / (cols + 1)));
-      const padY = Math.max(4, Math.floor(h / (rows + 1)));
+      const padY = Math.max(4, Math.floor((h - 22) / (rows + 1)));
       const ww = Math.max(3, Math.floor(padX * 0.52));
       const wh = Math.max(3, Math.floor(padY * 0.45));
       for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
-          ctx.fillRect(x + 4 + c * padX, y + 6 + r * padY, ww, wh);
+          ctx.fillRect(x + 4 + c * padX, y + 24 + r * padY, ww, wh);
         }
       }
     }
+  }
+
+  renderProp3D(ctx, prp, camX, camY, camZ, cosA, sinA, isDark) {
+    const pr = this.projectWorld(prp.x, prp.y, 0, camX, camY, camZ, cosA, sinA);
+    if (!pr) return;
+    const sc = pr.scale;
+    const sx = Math.round(clampCoord(pr.sx, -200, CANVAS_WIDTH + 200));
+    const sy = Math.round(clampCoord(pr.sy, -200, CANVAS_HEIGHT + 200));
+    const sz = Math.max(6, Math.min(110, sc * 28));
+
+    if (prp.kind === 'pine') {
+      ctx.fillStyle = '#5c3a21';
+      ctx.fillRect(sx - Math.max(2, sz * 0.1), sy - sz * 0.35, Math.max(4, sz * 0.2), sz * 0.35);
+      ctx.fillStyle = '#15803d';
+      ctx.beginPath();
+      ctx.moveTo(sx, sy - sz * 1.45);
+      ctx.lineTo(sx + sz * 0.55, sy - sz * 0.30);
+      ctx.lineTo(sx - sz * 0.55, sy - sz * 0.30);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#22c55e';
+      ctx.beginPath();
+      ctx.moveTo(sx, sy - sz * 1.55);
+      ctx.lineTo(sx + sz * 0.42, sy - sz * 0.72);
+      ctx.lineTo(sx - sz * 0.42, sy - sz * 0.72);
+      ctx.closePath();
+      ctx.fill();
+    } else if (prp.kind === 'palm') {
+      ctx.fillStyle = '#92400e';
+      ctx.fillRect(sx - Math.max(2, sz * 0.08), sy - sz * 1.25, Math.max(3, sz * 0.16), sz * 1.25);
+      ctx.fillStyle = '#16a34a';
+      ctx.fillRect(sx - sz * 0.6, sy - sz * 1.32, sz * 1.2, Math.max(4, sz * 0.18));
+      ctx.fillRect(sx - sz * 0.45, sy - sz * 1.45, sz * 0.9, Math.max(3, sz * 0.14));
+    } else if (prp.kind === 'container') {
+      const cw = sz * 1.35;
+      const ch = sz * 0.7;
+      ctx.fillStyle = prp.col;
+      ctx.fillRect(sx - cw / 2, sy - ch, cw, ch);
+      ctx.fillStyle = 'rgba(0,0,0,0.28)';
+      ctx.fillRect(sx + cw * 0.28, sy - ch, cw * 0.22, ch);
+    } else if (prp.kind === 'totem') {
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(sx - sz * 0.22, sy - sz * 1.35, sz * 0.44, sz * 1.35);
+      ctx.fillStyle = prp.col;
+      ctx.fillRect(sx - sz * 0.16, sy - sz * 1.25, sz * 0.32, sz * 0.95);
+    } else if (prp.kind === 'lamp') {
+      const lh = sz * 1.4;
+      ctx.fillStyle = '#64748b';
+      ctx.fillRect(sx - 1, sy - lh, 3, lh);
+      ctx.fillStyle = isDark ? '#fef08a' : '#cbd5e1';
+      ctx.fillRect(sx - 4, sy - lh, 8, 3);
+      if (isDark && sz >= 12) {
+        ctx.fillStyle = 'rgba(254, 240, 138, 0.22)';
+        ctx.beginPath();
+        ctx.arc(sx, sy - lh + 2, Math.min(24, sz * 0.55), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  renderTrafficLight3D(ctx, tl, camX, camY, camZ, cosA, sinA) {
+    const pr = this.projectWorld(tl.x, tl.y, 0, camX, camY, camZ, cosA, sinA);
+    if (!pr) return;
+    const sz = Math.max(8, Math.min(72, pr.scale * 24));
+    const sx = Math.round(clampCoord(pr.sx, -120, CANVAS_WIDTH + 120));
+    const sy = Math.round(clampCoord(pr.sy, -120, CANVAS_HEIGHT + 120));
+    const green = tl.axis === 'ns' ? this.nsGreen : !this.nsGreen;
+    // Pole + housing box
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(sx - 2, sy - sz * 1.35, 4, sz * 1.35);
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(sx - 5, sy - sz * 1.45, 10, 18);
+    // Glowing signal lamp + halo
+    const col = green ? '#32ff7e' : '#ff3b6b';
+    ctx.fillStyle = col;
+    ctx.fillRect(sx - 3, green ? sy - sz * 1.45 + 10 : sy - sz * 1.45 + 2, 6, 6);
+    ctx.globalAlpha = 0.28;
+    ctx.beginPath();
+    ctx.arc(sx, green ? sy - sz * 1.45 + 13 : sy - sz * 1.45 + 5, 10, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
   }
 
   drawRetroCar3D(ctx, sx, sy, w, h, bodyCol, roofCol, isCop, siren) {
@@ -1220,12 +1505,27 @@ export class OpenWorldEngine {
     }
   }
 
-  renderChasePlayerCar(ctx) {
+  renderChasePlayerCar(ctx, isRain = false) {
     const p = this.player;
     const vis = this.state.visual;
     const cx = CANVAS_WIDTH * 0.5 + Math.round(p.steer * 14);
     const bounce = Math.sin(this.now * 0.03) * Math.min(2, p.speed / 160);
     const cy = CANVAS_HEIGHT - 54 + bounce;
+
+    // Dark rubber drift skidmarks trailing behind both rear tires!
+    if (p.drifting) {
+      ctx.fillStyle = 'rgba(10, 12, 20, 0.55)';
+      const dir = p.driftDir || 1;
+      for (const wOff of [-42, 42]) {
+        ctx.beginPath();
+        ctx.moveTo(cx + wOff - 6, cy + 32);
+        ctx.lineTo(cx + wOff + 6, cy + 32);
+        ctx.lineTo(cx + wOff + 10 - dir * 18, CANVAS_HEIGHT);
+        ctx.lineTo(cx + wOff - 10 - dir * 18, CANVAS_HEIGHT);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
 
     // Ground shadow
     ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
@@ -1233,42 +1533,60 @@ export class OpenWorldEngine {
     ctx.ellipse(cx, CANVAS_HEIGHT - 12, 62, 8, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Neon Underglow under the car!
+    // Neon Underglow (or wet rain asphalt reflection under rear bumper!)
     if (vis.neon && vis.neon !== 'none') {
       ctx.fillStyle = vis.neon;
-      ctx.globalAlpha = 0.36;
+      ctx.globalAlpha = isRain ? 0.46 : 0.34;
       ctx.beginPath();
-      ctx.ellipse(cx, CANVAS_HEIGHT - 10, 56, 9, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx, CANVAS_HEIGHT - 9, 58, isRain ? 11 : 8, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.globalAlpha = 1;
+    } else if (isRain) {
+      ctx.fillStyle = p.nitroActive ? 'rgba(0, 229, 255, 0.30)' : 'rgba(255, 45, 75, 0.22)';
+      ctx.beginPath();
+      ctx.ellipse(cx, CANVAS_HEIGHT - 8, 48, 10, 0, 0, Math.PI * 2);
+      ctx.fill();
     }
 
     ctx.save();
     ctx.translate(cx, cy);
     ctx.rotate(p.steer * 0.055 + (p.drifting ? p.driftDir * 0.06 : 0));
 
-    // Rear wheels (customized color rim accent!)
+    // Rear wheels with animated spinning rubber treads!
     const rimCol = vis.wheels === 'gold' ? '#facc15' : vis.wheels === 'cyan' ? '#00e5ff' : '#475569';
     ctx.fillStyle = '#0f172a';
     ctx.fillRect(-52, 8, 20, 28);
     ctx.fillRect(32, 8, 20, 28);
+    if (p.speed > 20) {
+      const trPh = ((this.now * p.speed * 0.00004) % 1);
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.35)';
+      ctx.fillRect(-50, Math.round(10 + trPh * 20), 16, 2);
+      ctx.fillRect(34, Math.round(10 + trPh * 20), 16, 2);
+    }
     ctx.fillStyle = rimCol;
     ctx.fillRect(-48, 16, 12, 6);
     ctx.fillRect(36, 16, 12, 6);
 
-    // Wide 16-bit Rear Body (painted with chosen Urban Shop paint!)
+    // Wide 16-bit Rear Body with top highlight & lower bumper shading!
     ctx.fillStyle = vis.paint || '#ef233c';
     ctx.fillRect(-50, -14, 100, 34);
-    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    ctx.fillStyle = 'rgba(255,255,255,0.22)';
+    ctx.fillRect(-48, -14, 96, 4);
+    ctx.fillStyle = 'rgba(0,0,0,0.26)';
     ctx.fillRect(-50, 8, 100, 12);
+    // License plate "APEX 16"
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(-12, 4, 24, 9);
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(-9, 7, 18, 3);
 
-    // Cabin & Rear Windshield
+    // Cabin & Reflective Rear Windshield
     ctx.fillStyle = vis.paint || '#ef233c';
     ctx.fillRect(-34, -34, 68, 22);
     ctx.fillStyle = '#0f172a';
     ctx.fillRect(-28, -30, 56, 16);
-    ctx.fillStyle = 'rgba(56, 189, 248, 0.25)';
-    ctx.fillRect(-24, -28, 22, 5);
+    ctx.fillStyle = 'rgba(125, 211, 252, 0.35)';
+    ctx.fillRect(-24, -28, 24, 5);
 
     // Custom Spoiler
     if (vis.spoiler === 'street' || vis.spoiler === 'gt') {
@@ -1278,7 +1596,7 @@ export class OpenWorldEngine {
       ctx.fillRect(29, -18, 5, 8);
     }
 
-    // Taillights & Brake Glow
+    // Taillights & OutRun Horizontal Brake Flares!
     ctx.fillStyle = p.braking ? '#ff1e42' : '#dc2626';
     ctx.fillRect(-44, -4, 20, 8);
     ctx.fillRect(24, -4, 20, 8);
@@ -1288,20 +1606,26 @@ export class OpenWorldEngine {
       ctx.arc(-34, 0, 12, 0, Math.PI * 2);
       ctx.arc(34, 0, 12, 0, Math.PI * 2);
       ctx.fill();
+      ctx.fillStyle = 'rgba(255, 110, 130, 0.65)';
+      ctx.fillRect(-56, -1, 36, 2);
+      ctx.fillRect(20, -1, 36, 2);
     }
 
-    // Dual Exhaust & Nitro Afterburner Flames!
+    // Dual Exhaust & 3-Layer Nitro Mach Afterburner Flames!
     ctx.fillStyle = '#334155';
     ctx.fillRect(-26, 16, 10, 6);
     ctx.fillRect(16, 16, 10, 6);
     if (p.nitroActive) {
-      const fLen = 18 + Math.sin(this.now * 0.08) * 6;
-      ctx.fillStyle = '#00e5ff';
-      ctx.fillRect(-25, 20, 8, fLen);
-      ctx.fillRect(17, 20, 8, fLen);
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(-23, 20, 4, fLen * 0.6);
-      ctx.fillRect(19, 20, 4, fLen * 0.6);
+      const fLen = 20 + Math.sin(this.now * 0.08) * 6;
+      const ringPh = (this.now * 0.015) % 1;
+      for (const ex of [-21, 21]) {
+        ctx.fillStyle = '#00e5ff';
+        ctx.fillRect(ex - 5, 20, 10, fLen);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(ex - 2, 20, 4, fLen * 0.65);
+        ctx.fillStyle = 'rgba(224, 242, 254, 0.85)';
+        ctx.fillRect(ex - 6, Math.round(22 + ringPh * fLen), 12, 2);
+      }
     }
 
     ctx.restore();
