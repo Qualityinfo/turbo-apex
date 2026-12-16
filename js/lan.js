@@ -12,6 +12,16 @@ function makeRoomCode() {
   return out;
 }
 
+function safeNum(v, min, max, def = 0) {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : def;
+}
+
+function cleanText(v, maxLen = 20, fallback = '') {
+  const s = String(v || '').replace(/[<>]/g, '').trim().slice(0, maxLen);
+  return s || fallback;
+}
+
 function loadPeerJsScript() {
   if (typeof window === 'undefined') return Promise.resolve(false);
   if (window.Peer) return Promise.resolve(true);
@@ -314,26 +324,28 @@ export class LanClient {
         if (msg.type === 'join_hello') {
           entry.player = {
             id: gId,
-            name: String(msg.name || 'PILOTO').slice(0, 14).toUpperCase(),
-            carId: msg.carId || 'blaze',
-            carName: msg.carName || 'BLAZE GT',
-            paintId: msg.paintId || 'stock',
+            name: cleanText(msg.name, 14, 'PILOTO').toUpperCase(),
+            carId: cleanText(msg.carId, 20, 'blaze').toLowerCase(),
+            carName: cleanText(msg.carName, 20, 'BLAZE GT'),
+            paintId: cleanText(msg.paintId, 20, 'stock').toLowerCase(),
             isHost: false,
             ready: false,
           };
           conn.send({ type: 'welcome', id: gId });
           this.broadcastP2PRoomState();
         } else if (msg.type === 'update_profile' && entry.player) {
-          if (msg.name) entry.player.name = String(msg.name).slice(0, 14).toUpperCase();
-          if (msg.carId) entry.player.carId = msg.carId;
-          if (msg.carName) entry.player.carName = msg.carName;
-          if (msg.paintId) entry.player.paintId = msg.paintId;
+          if (msg.name) entry.player.name = cleanText(msg.name, 14, entry.player.name).toUpperCase();
+          if (msg.carId) entry.player.carId = cleanText(msg.carId, 20, 'blaze').toLowerCase();
+          if (msg.carName) entry.player.carName = cleanText(msg.carName, 20, 'BLAZE GT');
+          if (msg.paintId) entry.player.paintId = cleanText(msg.paintId, 20, 'stock').toLowerCase();
           this.broadcastP2PRoomState();
         } else if (msg.type === 'toggle_ready' && entry.player) {
           entry.player.ready = !entry.player.ready;
           this.broadcastP2PRoomState();
         } else if (msg.type === 'chat' && entry.player) {
-          const chatMsg = { type: 'chat', id: gId, name: entry.player.name, text: String(msg.text || '').slice(0, 48) };
+          const text = cleanText(msg.text, 48, '');
+          if (!text) return;
+          const chatMsg = { type: 'chat', id: gId, name: entry.player.name, text };
           if (this.onChat) this.onChat(chatMsg);
           for (const other of this.guestConns.values()) {
             if (other.conn.open) {
@@ -342,10 +354,24 @@ export class LanClient {
           }
         } else if (msg.type === 'ping') {
           if (conn.open) {
-            try { conn.send({ type: 'pong', t: msg.t }); } catch { /* ignore */ }
+            try { conn.send({ type: 'pong', t: safeNum(msg.t, 0, 1e15) }); } catch { /* ignore */ }
           }
         } else if (msg.type === 'state') {
-          const relay = { ...msg, type: 'peer_state', id: gId };
+          const relay = {
+            type: 'peer_state',
+            id: gId,
+            z: safeNum(msg.z, 0, 5000000),
+            x: safeNum(msg.x, -3.5, 3.5),
+            speed: safeNum(msg.speed, 0, 35000),
+            visualSteer: Math.round(safeNum(msg.visualSteer, -2, 2)),
+            braking: !!msg.braking,
+            nitro: !!msg.nitro,
+            drifting: !!msg.drifting,
+            lap: Math.round(safeNum(msg.lap, 1, 50, 1)),
+            totalDistance: safeNum(msg.totalDistance, 0, 50000000),
+            finished: !!msg.finished,
+            finishTime: safeNum(msg.finishTime, 0, 7200),
+          };
           if (this.onPeerState) this.onPeerState(relay);
           for (const [oid, other] of this.guestConns.entries()) {
             if (oid !== gId && other.conn.open) {

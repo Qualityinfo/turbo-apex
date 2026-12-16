@@ -759,11 +759,11 @@ export class GameRenderer {
     p.camera.x = (p.world.x || 0) - camX;
     p.camera.y = (p.world.y || 0) - camY;
     p.camera.z = (p.world.z || 0) - camZ;
-    const zSafe = Math.max(20, p.camera.z);
+    const zSafe = Math.max(20, Number.isFinite(p.camera.z) ? p.camera.z : 20);
     p.screen.scale = camDepth / zSafe;
-    p.screen.x = Math.round(CANVAS_WIDTH / 2 + p.screen.scale * p.camera.x * (CANVAS_WIDTH * 0.42));
-    p.screen.y = Math.round(horizonY - p.screen.scale * p.camera.y * (viewH * 0.58));
-    p.screen.w = Math.round(p.screen.scale * ROAD_WIDTH * (CANVAS_WIDTH * 0.42));
+    p.screen.x = clampCoord(Math.round(CANVAS_WIDTH / 2 + p.screen.scale * p.camera.x * (CANVAS_WIDTH * 0.42)), -1200, CANVAS_WIDTH + 1200);
+    p.screen.y = clampCoord(Math.round(horizonY - p.screen.scale * p.camera.y * (viewH * 0.58)), -800, viewH + 800);
+    p.screen.w = clampCoord(Math.round(p.screen.scale * ROAD_WIDTH * (CANVAS_WIDTH * 0.42)), 0, 4800);
   }
 
   renderSplitViewport(engine, p, carDef, skyOffset, hillOffset, otherP, otherCarDef, viewY, viewH) {

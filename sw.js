@@ -1,6 +1,6 @@
-// TURBO APEX 16 — PWA Service Worker v26 (Polished Broadcast Championship Hub UI)
+// TURBO APEX 16 — PWA Service Worker v27 (Security Hardening, Anti-Crash & Performance Lock)
 
-const CACHE_NAME = 'turbo-apex-16-pwa-v26';
+const CACHE_NAME = 'turbo-apex-16-pwa-v27';
 const CORE_ASSETS = [
   './',
   './index.html',

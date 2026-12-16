@@ -260,6 +260,9 @@ function handleMessage(client, msg) {
   } else if (msg.type === 'chat') {
     const room = rooms.get(client.roomCode);
     if (!room) return;
+    const now = Date.now();
+    if (client.lastChatAt && now - client.lastChatAt < 400) return;
+    client.lastChatAt = now;
     const text = String(msg.text || '').replace(/[<>]/g, '').trim().slice(0, 48);
     if (!text) return;
     const payload = { type: 'chat', id: client.id, name: client.name || `P${client.id}`, text };
@@ -289,23 +292,27 @@ function handleMessage(client, msg) {
     }
     broadcastRoomState(room);
   } else if (msg.type === 'state') {
-    // High-frequency race telemetry relay to all other players in the same room
+    // High-frequency race telemetry relay with strict numeric bounds to prevent NaN/crash injection
     const room = rooms.get(client.roomCode);
     if (!room) return;
+    const safeNum = (v, min, max, def = 0) => {
+      const n = Number(v);
+      return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : def;
+    };
     const relay = {
       type: 'peer_state',
       id: client.id,
-      z: msg.z,
-      x: msg.x,
-      speed: msg.speed,
-      visualSteer: msg.visualSteer,
+      z: safeNum(msg.z, 0, 5000000),
+      x: safeNum(msg.x, -3.5, 3.5),
+      speed: safeNum(msg.speed, 0, 35000),
+      visualSteer: Math.round(safeNum(msg.visualSteer, -2, 2)),
       braking: !!msg.braking,
       nitro: !!msg.nitro,
       drifting: !!msg.drifting,
-      lap: msg.lap,
-      totalDistance: msg.totalDistance,
+      lap: Math.round(safeNum(msg.lap, 1, 50, 1)),
+      totalDistance: safeNum(msg.totalDistance, 0, 50000000),
       finished: !!msg.finished,
-      finishTime: msg.finishTime || 0,
+      finishTime: safeNum(msg.finishTime, 0, 7200),
     };
     const buf = encodeWsText(JSON.stringify(relay));
     for (const other of room.clients.values()) {

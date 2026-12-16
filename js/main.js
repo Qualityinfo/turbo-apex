@@ -3154,7 +3154,7 @@ class TurboApexApp {
 
     if (this._lanPollTimer) clearInterval(this._lanPollTimer);
     this._lanPollTimer = setInterval(async () => {
-      if (this.lan.mode !== 'ws') return;
+      if (document.hidden || this.lan.mode !== 'ws') return;
       if (this.screen === 'lan' && !this.lan.room) {
         await this.refreshLanInfo();
       } else if (this.screen === 'title' && this.lan.connected) {
@@ -3918,7 +3918,7 @@ class TurboApexApp {
         .slice(0, 8)
         .map(
           ([name, pts], i) =>
-            `<div class="standing-row ${name === 'VOCÊ' ? 'is-player' : ''}"><span>${i + 1}. ${i === 0 ? '👑 ' : ''}${name}</span><span>${pts} PTS</span></div>`
+            `<div class="standing-row ${name === 'VOCÊ' ? 'is-player' : ''}"><span>${i + 1}. ${i === 0 ? '👑 ' : ''}${this.escapeHtml(name)}</span><span>${pts} PTS</span></div>`
         )
         .join('');
 
@@ -3954,7 +3954,7 @@ class TurboApexApp {
     }
 
     const STEP = 1 / 60;
-    this.accumulator += dt;
+    this.accumulator = Math.min(STEP * 4, this.accumulator + dt);
 
     try {
       this.pollGamepads();
