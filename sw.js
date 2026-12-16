@@ -1,6 +1,6 @@
-// TURBO APEX 16 — PWA Service Worker v16 (6 Unique Car Body Designs)
+// TURBO APEX 16 — PWA Service Worker v17 (Organized Home Screen Menu)
 
-const CACHE_NAME = 'turbo-apex-16-pwa-v16';
+const CACHE_NAME = 'turbo-apex-16-pwa-v17';
 const CORE_ASSETS = [
   './',
   './index.html',

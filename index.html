@@ -71,8 +71,6 @@
           <div class="pcr-brand">
             <span class="pcr-tag">16-BIT</span>
             <span class="pcr-logo">TURBO <b>APEX 16</b></span>
-          </div>
-          <div class="pcr-top-right">
             <div class="pcr-cash-pill">💰 <span id="title-credits">500</span> CR</div>
           </div>
         </div>
@@ -97,13 +95,26 @@
           </div>
         </div>
 
-        <!-- Zone 3: Organized Action Menu (Main Row + Dedicated Multiplayer Row) -->
+        <!-- Zone 3: Organized Action Menu (Primary 2-Col + Arcade 4-Col + MP/Challenges 3-Col) -->
         <div class="pcr-menu-stack">
-          <div class="pcr-bottom-dock cols-6">
-            <button id="btn-mode-career" class="pcr-dock-btn dock-career">
-              <span class="dock-ico">👑</span>
-              <span class="dock-txt">CARREIRA</span>
+          <div class="pcr-primary-row">
+            <button id="btn-mode-career" class="pcr-hero-btn dock-career">
+              <span class="hero-ico">👑</span>
+              <span class="hero-copy">
+                <b>MODO CARREIRA</b>
+                <small>Ligas, Patrocinadores &amp; Troféus</small>
+              </span>
             </button>
+            <button id="btn-open-garage" class="pcr-hero-btn dock-garage">
+              <span class="hero-ico">🔧</span>
+              <span class="hero-copy">
+                <b>GARAGEM &amp; TUNING</b>
+                <small>Carros, Peças, Visual &amp; Setup</small>
+              </span>
+            </button>
+          </div>
+
+          <div class="pcr-bottom-dock cols-4">
             <button id="btn-mode-championship" class="pcr-dock-btn dock-race">
               <span class="dock-ico">🏆</span>
               <span class="dock-txt">CAMPEONATO</span>
@@ -120,21 +131,17 @@
               <span class="dock-ico">💨</span>
               <span class="dock-txt">DRIFT</span>
             </button>
-            <button id="btn-open-garage" class="pcr-dock-btn dock-garage">
-              <span class="dock-ico">🔧</span>
-              <span class="dock-txt">GARAGEM</span>
-            </button>
           </div>
 
-          <div class="pcr-mp-row">
+          <div class="pcr-mp-row cols-3">
             <button id="btn-mode-timeattack" class="pcr-mp-btn mp-timeattack">
-              <span>👻</span> <b>CONTRA-RELÓGIO</b> <small>Carro Fantasma</small>
+              <span>👻</span> <b>CONTRA-RELÓGIO</b> <small>Fantasma</small>
             </button>
             <button id="btn-mode-split" class="pcr-mp-btn mp-local">
               <span>👥</span> <b>2P LOCAL</b> <small>Tela Dividida</small>
             </button>
             <button id="btn-mode-lan" class="pcr-mp-btn mp-lan">
-              <span>🌐</span> <b>REDE LAN</b> <small>Wi-Fi / Mesma Rede</small>
+              <span>🌐</span> <b>REDE LAN</b> <small>Wi-Fi</small>
             </button>
           </div>
 
