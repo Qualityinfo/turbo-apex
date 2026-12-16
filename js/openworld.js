@@ -91,6 +91,9 @@ const TAXI_DIALOGUES = [
 ];
 
 const RAINBOW_COLS = ['#ff3b6b', '#facc15', '#32ff7e', '#00e5ff', '#e879f9'];
+const DASH_ROAD = [14, 14];
+const DASH_GPS = [10, 10];
+const DASH_NONE = [];
 
 function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
@@ -117,6 +120,7 @@ export class OpenWorldEngine {
     this.audio = audio;
     this.onAddCredits = callbacks.onAddCredits || (() => {});
     this.onSaveState = callbacks.onSaveState || (() => {});
+    this.isMobile = false;
     this.now = 0;
 
     // Persistent Open World progression
@@ -831,18 +835,29 @@ export class OpenWorldEngine {
       if (this.cartoonPops[i].life <= 0) this.cartoonPops.splice(i, 1);
     }
 
-    // Smooth lookahead camera
+    // Smooth lookahead camera + self-healing finite guards (prevents NaN/Infinity crashes!)
+    if (!Number.isFinite(p.x)) p.x = ROAD_XS[1];
+    if (!Number.isFinite(p.y)) p.y = ROAD_YS[1];
+    if (!Number.isFinite(p.vx)) p.vx = 0;
+    if (!Number.isFinite(p.vy)) p.vy = 0;
+    if (!Number.isFinite(p.angle)) p.angle = 0;
+    if (!Number.isFinite(p.speed)) p.speed = 0;
+
     const lookX = p.x + p.vx * 0.16;
     const lookY = p.y + p.vy * 0.16;
     this.cam.x += (lookX - this.cam.x) * Math.min(1, dt * 6.5);
     this.cam.y += (lookY - this.cam.y) * Math.min(1, dt * 6.5);
+    if (!Number.isFinite(this.cam.x)) this.cam.x = p.x;
+    if (!Number.isFinite(this.cam.y)) this.cam.y = p.y;
 
     const speedNorm = clamp(p.speed / maxSpeedBase, 0.08, 1);
     this.audio.updateEngine(speedNorm, Math.min(6, 1 + Math.floor(speedNorm * 5)), p.drifting, p.nitroActive, true, p.inTunnel);
   }
 
   spawnParticle(x, y, vx, vy, life, size, color) {
-    if (this.particles.length >= 64) return;
+    const maxP = this.isMobile ? 32 : 64;
+    if (this.particles.length >= maxP) return;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
     this.particles.push({ x, y, vx, vy, life, maxLife: life, size, color });
   }
 
@@ -879,8 +894,9 @@ export class OpenWorldEngine {
     ctx.fillStyle = '#262936'; ctx.fillRect(0, 950, 1200, 850); // Docas
     ctx.fillStyle = '#162942'; ctx.fillRect(1200, 950, 1200, 850); // Porto & Viaduto
 
-    // 2. Hills & Mountains (2.5D verticality in Serra & Harbor)
+    // 2. Hills & Mountains (2.5D verticality with viewport culling!)
     for (const h of this.hills) {
+      if (Math.abs(h.x - this.cam.x) > 480 || Math.abs(h.y - this.cam.y) > 320) continue;
       ctx.fillStyle = h.col;
       ctx.beginPath();
       ctx.ellipse(h.x, h.y, h.rx, h.ry, 0, 0, Math.PI * 2);
@@ -897,15 +913,15 @@ export class OpenWorldEngine {
     for (const rx of ROAD_XS) ctx.fillRect(rx - ROAD_HALF, 40, ROAD_HALF * 2, WORLD_H - 80);
     for (const ry of ROAD_YS) ctx.fillRect(40, ry - ROAD_HALF, WORLD_W - 80, ROAD_HALF * 2);
 
-    // Dashed center lines
+    // Dashed center lines (zero-GC preallocated dash arrays!)
     ctx.strokeStyle = '#facc15';
     ctx.lineWidth = 2;
-    ctx.setLineDash([14, 14]);
+    ctx.setLineDash(DASH_ROAD);
     ctx.beginPath();
     for (const rx of ROAD_XS) { ctx.moveTo(rx, 50); ctx.lineTo(rx, WORLD_H - 50); }
     for (const ry of ROAD_YS) { ctx.moveTo(50, ry); ctx.lineTo(WORLD_W - 50, ry); }
     ctx.stroke();
-    ctx.setLineDash([]);
+    ctx.setLineDash(DASH_NONE);
 
     // 4. Secret Shortcuts & Underground Tunnels
     const hasAdvGps = (this.state.upgrades.gps || 0) >= 1;
@@ -921,12 +937,12 @@ export class OpenWorldEngine {
       if (hasAdvGps) {
         ctx.strokeStyle = 'rgba(250, 204, 21, 0.65)';
         ctx.lineWidth = 3;
-        ctx.setLineDash([10, 10]);
+        ctx.setLineDash(DASH_GPS);
         ctx.beginPath();
         ctx.moveTo(sc.x1, sc.y1);
         ctx.lineTo(sc.x2, sc.y2);
         ctx.stroke();
-        ctx.setLineDash([]);
+        ctx.setLineDash(DASH_NONE);
       }
     }
 
@@ -1075,15 +1091,17 @@ export class OpenWorldEngine {
       ctx.strokeRect(b.x + 1, b.y - b.zHeight + 1, b.w - 2, b.h - 2);
     }
 
-    // 10. Particles & Cartoon Impact Text Pops
+    // 10. Particles & Cartoon Impact Text Pops (viewport-culled!)
     for (const pt of this.particles) {
-      ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+      if (Math.abs(pt.x - this.cam.x) > 360 || Math.abs(pt.y - this.cam.y) > 220) continue;
+      ctx.globalAlpha = Math.max(0, Math.min(1, pt.life / (pt.maxLife || 0.3)));
       ctx.fillStyle = pt.color;
       ctx.fillRect(Math.round(pt.x - pt.size / 2), Math.round(pt.y - pt.size / 2), Math.round(pt.size), Math.round(pt.size));
     }
     ctx.globalAlpha = 1;
     for (const pop of this.cartoonPops) {
-      ctx.globalAlpha = Math.max(0, pop.life / pop.maxLife);
+      if (Math.abs(pop.x - this.cam.x) > 360 || Math.abs(pop.y - this.cam.y) > 220) continue;
+      ctx.globalAlpha = Math.max(0, Math.min(1, pop.life / (pop.maxLife || 0.5)));
       ctx.font = 'bold 12px monospace';
       ctx.textAlign = 'center';
       ctx.fillStyle = '#090c18';
@@ -1094,7 +1112,7 @@ export class OpenWorldEngine {
     ctx.globalAlpha = 1;
     ctx.restore();
 
-    // 11. Tunnel Darkness / Sunset Tint / Rain Streaks
+    // 11. Tunnel Darkness / Sunset Tint / Rain Streaks (scaled for mobile 60fps!)
     if (p.inTunnel) {
       ctx.fillStyle = 'rgba(4, 8, 22, 0.48)';
       ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
@@ -1103,10 +1121,11 @@ export class OpenWorldEngine {
       ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
     } else if (this.rainIntensity > 0.08) {
       const t = this.now * 0.001;
+      const rainCount = this.isMobile ? 22 : 45;
       ctx.strokeStyle = `rgba(186, 230, 253, ${0.35 * this.rainIntensity})`;
       ctx.lineWidth = 1.2;
       ctx.beginPath();
-      for (let i = 0; i < 45; i++) {
+      for (let i = 0; i < rainCount; i++) {
         const rx = ((i * 73 + t * 210) % (CANVAS_WIDTH + 40)) - 20;
         const ry = ((i * 41 + t * 620) % (CANVAS_HEIGHT + 40)) - 20;
         ctx.moveTo(rx, ry);

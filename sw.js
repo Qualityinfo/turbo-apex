@@ -1,6 +1,6 @@
-// TURBO APEX 16 — PWA Service Worker v6 (Open World 2.5D Build)
+// TURBO APEX 16 — PWA Service Worker v7 (Optimized Anti-Crash Open World Build)
 
-const CACHE_NAME = 'turbo-apex-16-pwa-v6';
+const CACHE_NAME = 'turbo-apex-16-pwa-v7';
 const CORE_ASSETS = [
   './',
   './index.html',

@@ -133,6 +133,7 @@ class TurboApexApp {
     this._wakeLock = null;
     this.renderer.isMobile = this.mobileMode;
     this.engine.isMobile = this.mobileMode;
+    this.openWorld.isMobile = this.mobileMode;
     // Auto-disable full-screen CRT CSS overlay on mobile for maximum 60fps GPU performance (still toggleable!)
     if (this.mobileMode && this.crtOverlay) {
       this.crtOverlay.classList.remove('crt-active');
@@ -1314,6 +1315,7 @@ class TurboApexApp {
   updateMobileControlsVisibility() {
     this.renderer.isMobile = this.mobileMode;
     this.engine.isMobile = this.mobileMode;
+    this.openWorld.isMobile = this.mobileMode;
     const mobileBtn = document.getElementById('btn-mobile');
     if (mobileBtn) {
       mobileBtn.textContent = `📱 MOBILE: ${this.mobileMode ? 'ON' : 'OFF'}`;
