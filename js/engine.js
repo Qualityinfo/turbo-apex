@@ -2082,11 +2082,14 @@ export class RaceEngine {
         }
       }
 
-      // --- 1. CONTINUOUS PARABOLIC RACING LINE + S-CURVE (CHICANE) ANTICIPATION ---
+      // --- 1. CONTINUOUS OUTSIDE-INSIDE-OUTSIDE RACING LINE, CHICANE & WET-LINE ADAPTATION ---
       let desiredOffset = 0;
-      const apexWidth = 0.72 * ai.cornering;
+      const apexWidth = 0.76 * ai.cornering;
       const isFinalLap = ai.lap >= this.track.config.laps;
       const isEnteringPit = isRacing && ai.wantsPit && !!seg.pitApproach;
+      const horizonSeg = segs[(baseIdx + 22) % segCount];
+      const horizonCurve = horizonSeg ? horizonSeg.curve : 0;
+      const isWetNowLine = !seg.isTunnel && (this.weatherType === 'rain' || this.weatherType === 'snow') && this.weatherIntensity > 0.25;
 
       if (isEnteringPit) {
         // Enter the separate Pit Lane via the Pit Entry fork
@@ -2098,12 +2101,18 @@ export class RaceEngine {
         // Merge smoothly from Pit Exit onto the right side of the main straight
         desiredOffset = 0.68;
       } else {
-        // Continuous weighted blend + chicane exit setup when next corner bends the opposite way!
+        // True outside-inside-outside racing line: swing wide before braking (farCurve/aheadCurve), clip late apex on curCurve!
         const isChicane = curCurve * aheadCurve < -1.8;
-        const apexPull = clamp(curCurve * 0.30 + nearCurve * 0.16, -1, 1);
-        const approachSwing = clamp(-aheadCurve * (isChicane ? 0.32 : 0.22), -1, 1) * (1 - Math.min(1, absCur * 0.42));
-        const straightLane = ((ai.id % 3) - 1) * 0.28 * (1 - Math.min(1, (absCur + absAhead) * 0.25));
-        desiredOffset = clamp((apexPull + approachSwing) * apexWidth + straightLane, -0.80, 0.80);
+        const apexPull = clamp(curCurve * 0.34 + nearCurve * 0.14, -1, 1);
+        const setupCurve = Math.abs(aheadCurve) > Math.abs(horizonCurve) * 0.85 ? aheadCurve : horizonCurve;
+        const approachSwing = clamp(-setupCurve * (isChicane ? 0.34 : 0.26), -1, 1) * (1 - Math.min(1, absCur * 0.48));
+        const straightLane = ((ai.id % 3) - 1) * 0.26 * (1 - Math.min(1, (absCur + absAhead) * 0.28));
+        desiredOffset = clamp((apexPull + approachSwing) * apexWidth + straightLane, -0.82, 0.82);
+
+        // Wet-weather racing line: avoid slippery center rubber groove in heavy rain/snow!
+        if (isWetNowLine && Math.abs(desiredOffset) < 0.28 && absCur < 2.2) {
+          desiredOffset = (ai.id % 2 === 0 ? 0.44 : -0.44);
+        }
       }
 
       // --- 2. PLAYER PRESSURE & OCCASIONAL HUMAN ERROR ON SHARP CORNERS ---
@@ -2238,20 +2247,53 @@ export class RaceEngine {
         desiredOffset = ai.overtakeLane;
       }
 
-      // --- 4. LEADER DEFENSE (gentle, fair defense only at safe distance — never chops into player's nose!) ---
+      // --- 3B. ACTIVE DRAFT HUNTING ON STRAIGHTS (proactively tuck behind car ahead to charge slipstream!) ---
+      if (
+        isRacing &&
+        !seg.pitPhase &&
+        !isEnteringPit &&
+        !ai.leavingPit &&
+        !blockedAhead &&
+        sideCarOffset === null &&
+        ai.overtakeTimer <= 0 &&
+        ai.errorTimer <= 0 &&
+        absCur < 0.85 &&
+        absAhead < 1.25 &&
+        ai.slipstream < 0.52 &&
+        obsCount > 0
+      ) {
+        let bestDraftOff = null;
+        let bestDraftDz = 1350;
+        for (let oIdx = 0; oIdx < obsCount; oIdx++) {
+          const ob = obsPool[oIdx];
+          if (ob.dz > 360 && ob.dz < bestDraftDz && Math.abs(ob.offset) <= 0.78) {
+            bestDraftDz = ob.dz;
+            bestDraftOff = ob.offset;
+          }
+        }
+        if (bestDraftOff !== null) {
+          desiredOffset = desiredOffset * 0.35 + bestDraftOff * 0.65;
+        }
+      }
+
+      // --- 4. TACTICAL INSIDE-LINE DEFENSE (clean one-move apex protection, never chops into player's nose!) ---
       if (
         isRacing &&
         !playerInPit &&
         ai.errorTimer <= 0 &&
         !blockedAhead &&
         sideCarOffset === null &&
-        (ai.aggression >= 0.82 || isFinalLap) &&
-        dzToPlayer < -460 &&
+        (ai.aggression >= 0.78 || isFinalLap) &&
+        dzToPlayer < -320 &&
         dzToPlayer > -1150 &&
         absCur < 2.0
       ) {
-        const defendWeight = isFinalLap ? 0.42 : 0.30;
-        const defendTarget = clamp(p.x, -0.68, 0.68);
+        const upcomingSign = Math.abs(aheadCurve) >= 1.5 ? Math.sign(aheadCurve) : 0;
+        // If approaching a corner, protect the inside apex; on a straight, smoothly mirror player's lane
+        const defendTarget = upcomingSign !== 0
+          ? clamp(upcomingSign * 0.56, -0.68, 0.68)
+          : clamp(p.x, -0.68, 0.68);
+        const defendWeight = isFinalLap ? 0.52 : 0.36;
         desiredOffset = desiredOffset * (1 - defendWeight) + defendTarget * defendWeight;
       }
 
@@ -2341,33 +2383,40 @@ export class RaceEngine {
         ai.driftTime = 0;
       }
 
-      // --- 6. AI NITRO ON STRAIGHTS (saves last charge for Final Lap battles; paused during Pit or Yellow Flag!) ---
+      // --- 6. TACTICAL AI NITRO (used for slingshot overtakes, defending lead on final lap, or catching up — saves fuel if low!) ---
       const gap = ai.totalDistance - pDist;
-      const canSpendNitro = isFinalLap ? ai.nitroCharges > 0 : ai.nitroCharges > 1;
+      const isFuelSaving = (ai.fuel ?? 80) < 22 && !ai.wantsPit;
+      const canSpendNitro = !isFuelSaving && (isFinalLap ? ai.nitroCharges > 0 : ai.nitroCharges > 1);
+      const tacticalMoment =
+        ai.slingshotTimer > 0 ||
+        (isFinalLap && Math.abs(gap) < 1600) ||
+        (gap < -900 && gap > -3200);
       if (
         isRacing &&
         !p.pitting &&
         this.yellowFlagTimer <= 0 &&
         canSpendNitro &&
+        tacticalMoment &&
         ai.nitroTimer <= 0 &&
         ai.nitroCooldown <= 0 &&
-        absCur < 0.7 &&
-        absAhead < 1.0 &&
+        absCur < 0.75 &&
+        absAhead < 1.1 &&
         ai.speed > ai.maxSpeed * 0.62 &&
         gap < (isFinalLap ? 3600 : 2400)
       ) {
-        if (Math.random() < (isFinalLap ? 1.05 : 0.55) * dt) {
+        const triggerRate = ai.slingshotTimer > 0 ? 1.85 : isFinalLap ? 1.25 : 0.72;
+        if (Math.random() < triggerRate * dt) {
           ai.nitroCharges--;
           ai.nitroTimer = 2.1;
-          ai.nitroCooldown = isFinalLap ? 5.5 : 8 + Math.random() * 5;
+          ai.nitroCooldown = isFinalLap ? 5.0 : 7.5 + Math.random() * 4.5;
         }
       }
 
-      // --- 7. TARGET SPEED, FINAL LAP PUSH, WEATHER ADAPTATION & SMOOTH RUBBER-BANDING ---
-      const maxCornerCurve = Math.max(absCur, Math.abs(nearCurve) * 0.9, absAhead * 0.75);
+      // --- 7. TARGET SPEED, BRAKING ZONES, FUEL MANAGEMENT, WEATHER ADAPTATION & SMOOTH PACE BALANCING ---
+      const maxCornerCurve = Math.max(absCur, Math.abs(nearCurve) * 0.92, absAhead * 0.78, Math.abs(horizonCurve) * 0.45);
       const isWetTrack = !seg.isTunnel && (this.weatherType === 'rain' || this.weatherType === 'snow');
       const wetCornerFactor = isWetTrack ? 1 + this.weatherIntensity * 0.18 : 1.0;
-      const cornerSlowdown = 1 - Math.min(0.26, maxCornerCurve * (0.042 - ai.cornering * 0.014) * wetCornerFactor);
+      const cornerSlowdown = 1 - Math.min(0.28, maxCornerCurve * (0.042 - ai.cornering * 0.014) * wetCornerFactor);
 
       // Subtle, realistic motorsport pace balancing (rewards clean driving without artificial rubber-band spikes)
       let rubber = 1.0;
@@ -2383,10 +2432,11 @@ export class RaceEngine {
         rubber = 1.0 + t * (this.difficulty.rubberBehind - 1.0);
       }
 
-      // Real AI tire wear & fresh-tire undercut pace after Pit-Stop!
-      const aiTirePace = ai.freshTireTimer > 0 ? 1.032 : (ai.tires ?? 80) < 35 ? 0.945 : 1.0;
+      // Real AI tire wear, fresh-tire undercut pace & lift-and-coast fuel saving!
+      const aiTirePace = ai.freshTireTimer > 0 ? 1.036 : (ai.tires ?? 80) < 35 ? 0.942 : 1.0;
+      const aiFuelPace = isFuelSaving && absCur < 1.0 ? 0.955 : 1.0;
       const aiWetPace = isWetTrack && !ai.onWetTires ? 1 - this.weatherIntensity * 0.08 : 1.0;
-      let targetSpeed = ai.maxSpeed * cornerSlowdown * rubber * aiTirePace * aiWetPace * (isFinalLap ? 1.025 : 1.0);
+      let targetSpeed = ai.maxSpeed * cornerSlowdown * rubber * aiTirePace * aiFuelPace * aiWetPace * (isFinalLap ? 1.028 : 1.0);
       if (ai.slipstream > 0.2 || ai.slingshotTimer > 0) targetSpeed *= 1 + Math.max(ai.slipstream, ai.slingshotTimer > 0 ? 0.85 : 0) * 0.13;
       if (ai.driftBoostTimer > 0) targetSpeed *= 1.07;
       if (ai.nitroTimer > 0) targetSpeed *= 1.14;
@@ -2420,8 +2470,10 @@ export class RaceEngine {
         targetSpeed = Math.min(targetSpeed, closestAheadSpeed * 0.96);
       }
 
-      // Braking state (lights up rear taillights when slowing down for corners!)
-      ai.braking = ai.speed > targetSpeed + 420 && (absAhead >= 1.8 || absCur >= 2.2);
+      // Braking state (lights up rear taillights realistically for corners, traffic & pit-entry braking!)
+      ai.braking =
+        (ai.speed > targetSpeed + 380 && (absAhead >= 1.6 || absCur >= 2.0 || Math.abs(horizonCurve) >= 2.6 || blockedAhead)) ||
+        (isEnteringPit && ai.speed > ai.maxSpeed * 0.55);
       // Realistic progressive acceleration curve (strong corner-exit drive for skilled drivers, smooth high-speed taper)
       const aiSpeedFrac = clamp(ai.speed / Math.max(1, this.maxPlayerSpeed), 0, 1);
       const exitBonus = absCur < 1.2 && absAhead < 1.5 ? ai.skill * 0.18 : 0;

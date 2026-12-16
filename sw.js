@@ -1,6 +1,6 @@
-// TURBO APEX 16 — PWA Service Worker v19 (Multiplayer LAN + 2P Local Upgrade)
+// TURBO APEX 16 — PWA Service Worker v20 (Smarter Realistic AI Racecraft)
 
-const CACHE_NAME = 'turbo-apex-16-pwa-v19';
+const CACHE_NAME = 'turbo-apex-16-pwa-v20';
 const CORE_ASSETS = [
   './',
   './index.html',
