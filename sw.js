@@ -1,6 +1,6 @@
-// TURBO APEX 16 — PWA Service Worker v11
+// TURBO APEX 16 — PWA Service Worker v12 (Visual Fixes & Animations Polish)
 
-const CACHE_NAME = 'turbo-apex-16-pwa-v11';
+const CACHE_NAME = 'turbo-apex-16-pwa-v12';
 const CORE_ASSETS = [
   './',
   './index.html',

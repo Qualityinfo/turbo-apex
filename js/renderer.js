@@ -1193,35 +1193,37 @@ export class GameRenderer {
     drawPolygon(ctx, inR1, y1, inR1 + wallThick1, y1, inR2 + wallThick2, y2, inR2, y2, wallCol);
     drawPolygon(ctx, inR1, top1, inR1 + wallThick1, top1, inR1 + wallThick1, y1, inR1, y1, wallCol);
 
-    // Overhead tunnel roof slab (bounded to tunnel width so sky outside stays clean!)
+    // Overhead tunnel roof slab (clamped to seg.clip so roof never overlaps foreground hills!)
+    const cTop1 = Math.min(p1.y - h1 - ceilThick1, seg.clip);
+    const cTop2 = Math.min(p2.y - h2 - ceilThick2, seg.clip);
     drawPolygon(
       ctx,
-      inL1 - wallThick1, p1.y - h1 - ceilThick1,
-      inR1 + wallThick1, p1.y - h1 - ceilThick1,
-      inR2 + wallThick2, p2.y - h2 - ceilThick2,
-      inL2 - wallThick2, p2.y - h2 - ceilThick2,
+      inL1 - wallThick1, cTop1,
+      inR1 + wallThick1, cTop1,
+      inR2 + wallThick2, cTop2,
+      inL2 - wallThick2, cTop2,
       ceilCol
     );
     drawPolygon(
       ctx,
-      inL1 - wallThick1, p1.y - h1,
-      inR1 + wallThick1, p1.y - h1,
-      inR2 + wallThick2, p2.y - h2,
-      inL2 - wallThick2, p2.y - h2,
+      inL1 - wallThick1, top1,
+      inR1 + wallThick1, top1,
+      inR2 + wallThick2, top2,
+      inL2 - wallThick2, top2,
       ceilCol
     );
 
     // Glowing overhead tunnel light strips every 4 segments
-    if (seg.index % 4 === 0) {
+    if (seg.index % 4 === 0 && top1 < seg.clip - 2 && top2 < seg.clip - 2) {
       const lightCol = isNeon ? (seg.index % 8 === 0 ? '#00e5ff' : '#ff2e93') : '#fef08a';
       const lw1 = p1.w * 0.36;
       const lw2 = p2.w * 0.36;
       drawPolygon(
         ctx,
-        p1.x - lw1, p1.y - h1 + 2,
-        p1.x + lw1, p1.y - h1 + 2,
-        p2.x + lw2, p2.y - h2 + 2,
-        p2.x - lw2, p2.y - h2 + 2,
+        p1.x - lw1, top1 + 2,
+        p1.x + lw1, top1 + 2,
+        p2.x + lw2, top2 + 2,
+        p2.x - lw2, top2 + 2,
         lightCol
       );
     }
@@ -1306,10 +1308,13 @@ export class GameRenderer {
       }
     }
 
-    // Grounded dynamic road shadow (stays flat on asphalt while chassis rolls or lifts on pit jack!)
+    // Grounded dynamic road shadow (tracks chassis roll, collision recoil & pit jack lift cleanly!)
+    const impActive = p.impactTimer > 0;
+    const impWave = impActive ? Math.sin(p.impactTimer * 48) * (p.impactTimer / 0.38) * (p.impactSeverity || 0.5) : 0;
+    const impShiftX = impActive ? (p.impactDir || 0) * impWave * 9 : 0;
     ctx.fillStyle = 'rgba(0, 0, 0, 0.38)';
     ctx.beginPath();
-    ctx.ellipse(cx - Math.round(roll * 3), CANVAS_HEIGHT - 12, 58 - Math.round(jackLiftPx * 0.4), 7, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx + impShiftX * 0.7 - Math.round(roll * 3), CANVAS_HEIGHT - 12, 58 - Math.round(jackLiftPx * 0.4), 7, 0, 0, Math.PI * 2);
     ctx.fill();
 
     // Subtle asphalt light reflection under rear bumper (elongated wet sheen in rain, Nitro cyan, Drift glow, or Brake red!)
@@ -1346,16 +1351,15 @@ export class GameRenderer {
       ctx.fillRect(cx - 14, CANVAS_HEIGHT - 13, 28, 4);
     }
 
-    // Smooth subtle body roll, cornering yaw tilt, gear-shift kick & elastic collision recoil!
+    // Smooth subtle body roll, cornering yaw tilt, gear-shift kick, curb rumble, launch vibration & collision recoil!
     const shiftJoltY = p.shiftCutTimer > 0 ? Math.sin(p.shiftCutTimer * 55) * 2.4 : 0;
-    const impActive = p.impactTimer > 0;
-    const impWave = impActive ? Math.sin(p.impactTimer * 48) * (p.impactTimer / 0.38) * (p.impactSeverity || 0.5) : 0;
-    const impShiftX = impActive ? (p.impactDir || 0) * impWave * 9 : 0;
+    const curbRumbleY = p.onCurb && speedRatio > 0.25 ? Math.sin(this.now * 0.14) * 1.9 : 0;
+    const launchRevVib = engine.phase === 'countdown' && p.rpm > 3500 ? Math.sin(this.now * 0.22) * (p.rpm >= 5000 && p.rpm <= 7400 ? 1.5 : 0.8) : 0;
     const impTilt = impActive ? (p.impactDir || 1) * impWave * 0.095 : 0;
     const impSquash = impActive ? Math.abs(impWave) * 0.06 : 0;
 
     ctx.save();
-    ctx.translate(cx + impShiftX, cy + shiftJoltY);
+    ctx.translate(cx + impShiftX, cy + shiftJoltY + curbRumbleY + launchRevVib);
     const tiltAngle = roll * 0.045 + (p.driftAngle || 0) * 0.055 + impTilt;
     if (Math.abs(tiltAngle) > 0.004) {
       ctx.rotate(tiltAngle);
@@ -1372,19 +1376,43 @@ export class GameRenderer {
       ctx.fillRect(Math.round(flashSideX), -h * 0.22, 10, Math.round(h * 0.44));
     }
 
-    // Shift rear-end effects slightly with 3/4 turning perspective so treads, exhausts & lights stay locked on the body!
-    const steerShift = (p.visualSteer || 0) * 2.5;
+    // Fixed perspective shift (+steerShift matches createCarSprite rearX direction!) so treads, exhausts & lights stay locked on the body!
+    const steerShift = (p.visualSteer || 0) * 2.8;
 
-    // Animated spinning rear tire treads proportional to wheel speed!
+    // Animated spinning rear tire treads proportional to wheel speed + Rain Tire Spray!
     if (p.speed > 250) {
       const treadPhase = (p.z * 0.055) % 1;
       const ty1 = Math.round(14 + treadPhase * 15);
       const ty2 = Math.round(14 + ((treadPhase + 0.5) % 1) * 15);
       ctx.fillStyle = 'rgba(148, 163, 184, 0.32)';
       for (const tx of [-46, 36]) {
-        ctx.fillRect(Math.round(tx - steerShift), ty1, 10, 2);
-        ctx.fillRect(Math.round(tx - steerShift), ty2, 10, 2);
+        ctx.fillRect(Math.round(tx + steerShift), ty1, 10, 2);
+        ctx.fillRect(Math.round(tx + steerShift), ty2, 10, 2);
       }
+      // Wet-weather roostertail rain spray behind both rear wheels!
+      if (isWet && speedRatio > 0.32) {
+        const spPh = (this.now * 0.014) % 1;
+        ctx.fillStyle = 'rgba(203, 213, 225, 0.36)';
+        for (const tx of [-44, 44]) {
+          const sx = Math.round(tx + steerShift);
+          ctx.fillRect(sx - 5, Math.round(18 - spPh * 16), 10, 8);
+          ctx.fillRect(sx - 3, Math.round(8 - ((spPh + 0.5) % 1) * 18), 6, 7);
+        }
+      }
+    }
+
+    // Slipstream Aerodynamic Wind Ribbons flowing smoothly over the roof & rear fenders!
+    if (p.slipstream > 0.25 && engine.phase === 'racing') {
+      const wPh = (this.now * 0.018) % 1;
+      ctx.strokeStyle = p.slipstream >= 0.58 ? 'rgba(50, 255, 126, 0.55)' : 'rgba(56, 189, 248, 0.45)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      for (const rx of [-36, 0, 36]) {
+        const ry = -34 + ((wPh + (rx === 0 ? 0.5 : 0)) % 1) * 52;
+        ctx.moveTo(rx + steerShift, ry);
+        ctx.lineTo(rx + steerShift, ry + 14);
+      }
+      ctx.stroke();
     }
 
     // Animated dual exhaust backfire pop + glowing catalytic pop ring on gear shifts!
@@ -1392,7 +1420,7 @@ export class GameRenderer {
       const bfFrac = p.backfireTimer / 0.24;
       const flameH = Math.round(9 + bfFrac * 15 + Math.sin(this.now * 0.08) * 3);
       for (const baseEx of [-27, 27]) {
-        const ex = baseEx - steerShift;
+        const ex = baseEx + steerShift;
         ctx.fillStyle = 'rgba(255, 107, 0, 0.35)';
         ctx.beginPath();
         ctx.arc(ex, 22, 6 + bfFrac * 6, 0, Math.PI * 2);
@@ -1420,7 +1448,7 @@ export class GameRenderer {
       const coneH = Math.round(24 + flicker);
       const ringPhase = (this.now * 0.012) % 1;
       for (const baseEx of [-27, 27]) {
-        const ex = baseEx - steerShift;
+        const ex = baseEx + steerShift;
         // Outer electric-blue plasma aura
         ctx.fillStyle = 'rgba(56, 189, 248, 0.35)';
         ctx.beginPath();
@@ -1457,13 +1485,13 @@ export class GameRenderer {
     if (p.braking) {
       ctx.fillStyle = 'rgba(255, 30, 60, 0.36)';
       ctx.beginPath();
-      ctx.arc(-34 - steerShift, 4, 11, 0, Math.PI * 2);
-      ctx.arc(34 - steerShift, 4, 11, 0, Math.PI * 2);
+      ctx.arc(-34 + steerShift, 4, 11, 0, Math.PI * 2);
+      ctx.arc(34 + steerShift, 4, 11, 0, Math.PI * 2);
       ctx.fill();
       if (speedRatio > 0.42) {
         ctx.fillStyle = 'rgba(255, 90, 110, 0.55)';
-        ctx.fillRect(Math.round(-50 - steerShift), 3, 32, 2);
-        ctx.fillRect(Math.round(18 - steerShift), 3, 32, 2);
+        ctx.fillRect(Math.round(-50 + steerShift), 3, 32, 2);
+        ctx.fillRect(Math.round(18 + steerShift), 3, 32, 2);
       }
     }
 
