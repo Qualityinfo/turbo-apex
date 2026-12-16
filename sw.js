@@ -1,6 +1,6 @@
-// TURBO APEX 16 — PWA Service Worker v10 (16-Bit Pixel-Art Open World Build)
+// TURBO APEX 16 — PWA Service Worker v11
 
-const CACHE_NAME = 'turbo-apex-16-pwa-v10';
+const CACHE_NAME = 'turbo-apex-16-pwa-v11';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -10,7 +10,6 @@ const CORE_ASSETS = [
   './js/sprites.js',
   './js/track.js',
   './js/engine.js',
-  './js/openworld.js',
   './js/renderer.js',
   './js/lan.js',
   './js/main.js',

@@ -30,7 +30,6 @@ import {
 import { buildSpriteBank, createCarSprite, createSideCarSprite, createPlayerCarSpriteSet, createDriverPortrait } from './sprites.js';
 import { RetroAudio } from './audio.js';
 import { RaceEngine } from './engine.js';
-import { OpenWorldEngine, OW_SHOP_ITEMS } from './openworld.js';
 import { GameRenderer, formatTime } from './renderer.js';
 import { LanClient } from './lan.js';
 
@@ -38,7 +37,6 @@ const STORAGE_KEY = 'turbo_apex_16_records_v1';
 const GARAGE_STORAGE_KEY = 'turbo_apex_16_garage_v1';
 const CAREER_STORAGE_KEY = 'turbo_apex_16_career_v1';
 const GHOST_STORAGE_KEY = 'turbo_apex_16_ghosts_v1';
-const OPENWORLD_STORAGE_KEY = 'turbo_apex_16_openworld_v1';
 
 // Capture beforeinstallprompt immediately at script load so it is NEVER missed before DOMContentLoaded!
 let earlyInstallPrompt = null;
@@ -54,28 +52,6 @@ class TurboApexApp {
     this.audio = new RetroAudio();
     this.sprites = buildSpriteBank(CARS, AI_DRIVERS);
     this.engine = new RaceEngine(this.audio);
-    this.openWorld = new OpenWorldEngine(this.audio, {
-      sprites: this.sprites,
-      getCarId: () => (CARS[this.selectedCarIdx] || CARS[0]).id,
-      onAddCredits: (amt) => {
-        this.garage.credits += amt;
-        this.saveGarage();
-      },
-      onSaveState: (st) => {
-        try {
-          localStorage.setItem(OPENWORLD_STORAGE_KEY, JSON.stringify(st));
-        } catch {
-          // ignore storage quota errors
-        }
-      },
-    });
-    try {
-      const savedOw = JSON.parse(localStorage.getItem(OPENWORLD_STORAGE_KEY) || 'null');
-      if (savedOw) this.openWorld.loadState(savedOw);
-    } catch {
-      // ignore storage errors
-    }
-    this._owShopOpen = false;
     this.renderer = new GameRenderer(this.canvas, this.sprites);
     this.lan = new LanClient();
     this.lanUrl = '';
@@ -135,7 +111,6 @@ class TurboApexApp {
     this._wakeLock = null;
     this.renderer.isMobile = this.mobileMode;
     this.engine.isMobile = this.mobileMode;
-    this.openWorld.isMobile = this.mobileMode;
     // Auto-disable full-screen CRT CSS overlay on mobile for maximum 60fps GPU performance (still toggleable!)
     if (this.mobileMode && this.crtOverlay) {
       this.crtOverlay.classList.remove('crt-active');
@@ -1016,19 +991,6 @@ class TurboApexApp {
       this.openPreRaceScreen();
     });
 
-    document.getElementById('btn-mode-openworld')?.addEventListener('click', () => {
-      this.audio.init();
-      this.startOpenWorld();
-    });
-
-    document.getElementById('btn-ow-shop-close')?.addEventListener('click', () => {
-      this._owShopOpen = false;
-      document.getElementById('screen-ow-shop')?.classList.remove('active');
-    });
-    document.querySelectorAll('#ow-shop-tabs button').forEach((btn) => {
-      btn.addEventListener('click', () => this.openOpenWorldShop(btn.dataset.owtab || 'visual'));
-    });
-
     document.getElementById('btn-mode-timeattack')?.addEventListener('click', () => {
       this.audio.init();
       this.mode = 'timeattack';
@@ -1067,10 +1029,6 @@ class TurboApexApp {
 
     // Car select
     document.getElementById('btn-car-back').addEventListener('click', () => {
-      if (this.mode === 'openworld') {
-        this.startOpenWorld();
-        return;
-      }
       if (this.mode === 'career') {
         this.openCareerScreen();
       } else {
@@ -1081,10 +1039,6 @@ class TurboApexApp {
       this.openGarage('car', this.selectedCarIdx);
     });
     document.getElementById('btn-car-next').addEventListener('click', () => {
-      if (this.mode === 'openworld') {
-        this.startOpenWorld();
-        return;
-      }
       if (this.mode === 'career') {
         const chosen = CARS[this.selectedCarIdx] || CARS[0];
         this.career.carId = chosen.id;
@@ -1130,10 +1084,6 @@ class TurboApexApp {
         this.showScreen('lan');
         return;
       }
-      if (this.mode === 'openworld') {
-        this.startOpenWorld();
-        return;
-      }
       if (this.mode === 'career') {
         this.startCareerEvent(this.selectedCareerIdx, true);
         return;
@@ -1151,10 +1101,6 @@ class TurboApexApp {
         this.showScreen('lan');
         return;
       }
-      if (this.mode === 'openworld') {
-        this.startOpenWorld();
-        return;
-      }
       if (this.mode === 'career') {
         this.startCareerEvent(this.selectedCareerIdx, true);
         return;
@@ -1170,10 +1116,6 @@ class TurboApexApp {
         this.lan.backToLobby();
         this.audio.stopMusic();
         this.showScreen('lan');
-        return;
-      }
-      if (this.mode === 'openworld') {
-        this.startOpenWorld();
         return;
       }
       if (this.mode === 'career') {
@@ -1253,14 +1195,6 @@ class TurboApexApp {
       if (e.code === 'KeyT' && !e.repeat && this.screen === 'race') {
         this.engine.cycleNextPitCompound();
       }
-      if (e.code === 'KeyG' && !e.repeat && this.screen === 'race' && this.mode === 'openworld') {
-        if (this._owShopOpen) {
-          this._owShopOpen = false;
-          document.getElementById('screen-ow-shop')?.classList.remove('active');
-        } else {
-          this.openOpenWorldShop('visual');
-        }
-      }
       if (e.code === 'KeyM') {
         document.getElementById('btn-audio').click();
       }
@@ -1317,7 +1251,6 @@ class TurboApexApp {
   updateMobileControlsVisibility() {
     this.renderer.isMobile = this.mobileMode;
     this.engine.isMobile = this.mobileMode;
-    this.openWorld.isMobile = this.mobileMode;
     const mobileBtn = document.getElementById('btn-mobile');
     if (mobileBtn) {
       mobileBtn.textContent = `📱 MOBILE: ${this.mobileMode ? 'ON' : 'OFF'}`;
@@ -2748,101 +2681,6 @@ class TurboApexApp {
     this.showScreen('race');
   }
 
-  startOpenWorld() {
-    this.mode = 'openworld';
-    this._owShopOpen = false;
-    document.getElementById('screen-ow-shop')?.classList.remove('active');
-    this.openWorld.resetSession();
-    this.audio.startMusic(0);
-    this.showScreen('race');
-  }
-
-  openOpenWorldShop(tab = 'visual') {
-    const modal = document.getElementById('screen-ow-shop');
-    const content = document.getElementById('ow-shop-content');
-    const crEl = document.getElementById('ow-shop-credits');
-    if (!modal || !content) return;
-
-    this._owShopOpen = true;
-    this.audio.updateEngine(0, 1, false, false, false);
-    if (crEl) crEl.textContent = String(this.garage.credits);
-    document.querySelectorAll('#ow-shop-tabs button').forEach((b) => {
-      b.classList.toggle('active', b.dataset.owtab === tab);
-    });
-
-    const st = this.openWorld.state;
-    content.innerHTML = '';
-
-    if (tab === 'visual') {
-      for (const cat of OW_SHOP_ITEMS.visual) {
-        const group = document.createElement('div');
-        group.className = 'ow-opt-group';
-        group.innerHTML = `<div class="ow-opt-title">${cat.label}</div>`;
-        const row = document.createElement('div');
-        row.className = 'ow-opt-row';
-        for (const opt of cat.options) {
-          const owned = opt.price === 0 || (st.ownedVisual[cat.key] || []).includes(opt.id);
-          const active = st.visual[cat.key] === opt.id;
-          const btn = document.createElement('button');
-          btn.className = `ow-opt-btn ${active ? 'active' : ''}`;
-          btn.textContent = active ? `✓ ${opt.name}` : owned ? opt.name : `${opt.name} (${opt.price} CR)`;
-          btn.disabled = !owned && this.garage.credits < opt.price;
-          btn.addEventListener('click', () => {
-            if (!owned) {
-              if (this.garage.credits < opt.price) return;
-              this.garage.credits -= opt.price;
-              if (!st.ownedVisual[cat.key]) st.ownedVisual[cat.key] = [];
-              st.ownedVisual[cat.key].push(opt.id);
-              this.saveGarage();
-            }
-            st.visual[cat.key] = opt.id;
-            this.openWorld.onSaveState(st);
-            this.audio.playBoost(1.2);
-            this.openOpenWorldShop('visual');
-          });
-          row.appendChild(btn);
-        }
-        group.appendChild(row);
-        content.appendChild(group);
-      }
-    } else {
-      for (const item of OW_SHOP_ITEMS.functional) {
-        const lv = st.upgrades[item.key] || 0;
-        const maxed = lv >= item.max;
-        const cost = item.baseCost * (lv + 1);
-        const group = document.createElement('div');
-        group.className = 'ow-opt-group';
-        group.style.display = 'flex';
-        group.style.justifyContent = 'space-between';
-        group.style.alignItems = 'center';
-        group.style.gap = '10px';
-        group.innerHTML = `
-          <div>
-            <div class="ow-opt-title" style="margin-bottom:2px;">${item.name} (${lv}/${item.max})</div>
-            <div style="font-size:9.5px;color:#cbd5e1;">${item.desc}</div>
-          </div>
-        `;
-        const btn = document.createElement('button');
-        btn.className = `ow-opt-btn ${maxed ? 'active' : ''}`;
-        btn.textContent = maxed ? '✓ MÁXIMO' : `UPGRADE (${cost} CR)`;
-        btn.disabled = maxed || this.garage.credits < cost;
-        btn.addEventListener('click', () => {
-          if (maxed || this.garage.credits < cost) return;
-          this.garage.credits -= cost;
-          st.upgrades[item.key] = lv + 1;
-          this.saveGarage();
-          this.openWorld.onSaveState(st);
-          this.audio.playLapFanfare(true);
-          this.openOpenWorldShop('functional');
-        });
-        group.appendChild(btn);
-        content.appendChild(group);
-      }
-    }
-
-    modal.classList.add('active');
-  }
-
   togglePause(forceState) {
     const shouldPause = typeof forceState === 'boolean' ? forceState : this.screen === 'race';
     if (shouldPause) {
@@ -3602,21 +3440,14 @@ class TurboApexApp {
             this.shiftDown2Queued = false;
           }
 
-          if (this.mode === 'openworld') {
-            if (!this._owShopOpen) {
-              fi.nitro = this.input.nitro || fi.nitro;
-              this.openWorld.update(STEP, fi);
-            }
-          } else {
-            this.engine.update(STEP, fi, fi2);
+          this.engine.update(STEP, fi, fi2);
 
-            if (this.mode === 'lan') {
-              this.lan.sendRaceState(this.engine.player, now, this.engine.phase === 'finished');
-            }
+          if (this.mode === 'lan') {
+            this.lan.sendRaceState(this.engine.player, now, this.engine.phase === 'finished');
+          }
 
-            if (this.engine.phase === 'finished' && !this.resultsShown) {
-              this.showRaceResults();
-            }
+          if (this.engine.phase === 'finished' && !this.resultsShown) {
+            this.showRaceResults();
           }
         } else if (this.screen === 'car' || this.screen === 'track') {
           // Gentle attract-mode cruise in the background
@@ -3631,8 +3462,6 @@ class TurboApexApp {
 
       if (this.screen === 'title' || this.screen === 'garage' || this.screen === 'lan' || this.screen === 'career') {
         this.renderer.renderGarageScene(this.screen === 'title');
-      } else if (this.mode === 'openworld' && (this.screen === 'race' || this.screen === 'pause')) {
-        this.openWorld.render(this.renderer.ctx);
       } else {
         const showHud = this.screen === 'race' || this.screen === 'pause' || this.screen === 'results';
         this.renderer.render(this.engine, showHud);
