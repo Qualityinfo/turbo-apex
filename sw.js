@@ -1,6 +1,6 @@
-// TURBO APEX 16 — PWA Service Worker v22 (Always-On Hybrid LAN + WebRTC P2P)
+// TURBO APEX 16 — PWA Service Worker v23 (Aspect-Balanced 1:1 Split-Screen Resolution)
 
-const CACHE_NAME = 'turbo-apex-16-pwa-v22';
+const CACHE_NAME = 'turbo-apex-16-pwa-v23';
 const CORE_ASSETS = [
   './',
   './index.html',

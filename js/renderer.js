@@ -755,26 +755,45 @@ export class GameRenderer {
     }
   }
 
+  projectSplit(p, camX, camY, camZ, camDepth, viewH, horizonY) {
+    p.camera.x = (p.world.x || 0) - camX;
+    p.camera.y = (p.world.y || 0) - camY;
+    p.camera.z = (p.world.z || 0) - camZ;
+    const zSafe = Math.max(20, p.camera.z);
+    p.screen.scale = camDepth / zSafe;
+    p.screen.x = Math.round(CANVAS_WIDTH / 2 + p.screen.scale * p.camera.x * (CANVAS_WIDTH * 0.42));
+    p.screen.y = Math.round(horizonY - p.screen.scale * p.camera.y * (viewH * 0.58));
+    p.screen.w = Math.round(p.screen.scale * ROAD_WIDTH * (CANVAS_WIDTH * 0.42));
+  }
+
   renderSplitViewport(engine, p, carDef, skyOffset, hillOffset, otherP, otherCarDef, viewY, viewH) {
     const ctx = this.ctx;
     const track = engine.track;
     const cfg = track.config;
     const segments = track.segments;
     const trackLen = track.trackLength;
-    const camDepth = CAMERA_DEPTH;
-    const splitDrawDist = Math.round(110 * this.perfScale);
+    const camDepth = CAMERA_DEPTH * (p.camFovMult || 1.0);
+    const splitDrawDist = Math.round(125 * this.perfScale);
+    const horizonY = Math.round(viewH * 0.42);
+    const fullHorizon = Math.floor(CANVAS_HEIGHT * 0.52);
 
     ctx.save();
     ctx.beginPath();
     ctx.rect(0, viewY, CANVAS_WIDTH, viewH);
     ctx.clip();
     ctx.translate(0, viewY);
-    ctx.scale(1, viewH / CANVAS_HEIGHT);
 
-    // 1. Backdrop
+    // 1. Sky & Parallax Backdrop fitted cleanly to the split horizon (road & sprites stay 1:1 pixel-crisp!)
+    ctx.save();
+    ctx.scale(1, horizonY / fullHorizon);
     this.renderBackdrop(ctx, cfg, skyOffset, hillOffset);
+    ctx.restore();
 
-    // 2. Project & render road segments
+    // Base ground fill below split horizon
+    ctx.fillStyle = cfg.groundDark;
+    ctx.fillRect(0, horizonY, CANVAS_WIDTH, viewH - horizonY + 2);
+
+    // 2. Project & render road segments natively in 1:1 resolution (no vertical squashing!)
     const baseSegment = engine.findSegment(p.z);
     const basePercent = (p.z % SEGMENT_LENGTH) / SEGMENT_LENGTH;
     const playerSegment = engine.findSegment(p.z + CAMERA_HEIGHT * CAMERA_DEPTH * 0.4);
@@ -783,7 +802,7 @@ export class GameRenderer {
       playerSegment.p1.world.y +
       (playerSegment.p2.world.y - playerSegment.p1.world.y) * playerPercent;
 
-    let maxy = CANVAS_HEIGHT;
+    let maxy = viewH;
     let x = 0;
     let dx = -(baseSegment.curve * basePercent);
 
@@ -791,12 +810,12 @@ export class GameRenderer {
       const seg = segments[(baseSegment.index + n) % segments.length];
       const looped = seg.index < baseSegment.index;
       seg.clip = maxy;
-      this.project(seg.p1, p.x * ROAD_WIDTH - x, playerY + CAMERA_HEIGHT, p.z - (looped ? trackLen : 0), camDepth);
-      this.project(seg.p2, p.x * ROAD_WIDTH - x - dx, playerY + CAMERA_HEIGHT, p.z - (looped ? trackLen : 0), camDepth);
+      this.projectSplit(seg.p1, p.x * ROAD_WIDTH - x, playerY + CAMERA_HEIGHT, p.z - (looped ? trackLen : 0), camDepth, viewH, horizonY);
+      this.projectSplit(seg.p2, p.x * ROAD_WIDTH - x - dx, playerY + CAMERA_HEIGHT, p.z - (looped ? trackLen : 0), camDepth, viewH, horizonY);
       x += dx;
       dx += seg.curve;
 
-      if (seg.p1.camera.z <= 24 || seg.p2.camera.z <= 24 || seg.p2.screen.y >= seg.p1.screen.y || seg.p2.screen.y >= maxy || seg.p1.screen.y < -60) {
+      if (seg.p1.camera.z <= 24 || seg.p2.camera.z <= 24 || seg.p2.screen.y >= seg.p1.screen.y || seg.p2.screen.y >= maxy || seg.p1.screen.y < -40) {
         continue;
       }
       this.renderSegment(ctx, seg, n, engine.weatherWetness || 0);
@@ -806,8 +825,10 @@ export class GameRenderer {
     // Track where the other human player is so we draw them in 3D on the road!
     const otherVisualZ = otherP ? (otherP.z + CAMERA_DEPTH * CAMERA_HEIGHT * (180 / 170)) % trackLen : -1;
     const otherSegIdx = otherP ? engine.findSegment(otherVisualZ).index : -1;
+    const otherLabel = otherP === engine.player ? 'P1' : 'P2';
+    const otherAccent = otherP === engine.player ? '#00e5ff' : '#facc15';
 
-    // 3. Props, tunnels, gantry, AI cars & the other human player back-to-front
+    // 3. Props, tunnels, gantry, AI cars & the other human player back-to-front (1:1 aspect ratio!)
     for (let n = splitDrawDist - 1; n > 0; n--) {
       const seg = segments[(baseSegment.index + n) % segments.length];
       if (!seg.p1.camera || seg.p1.camera.z < 160) continue;
@@ -821,9 +842,10 @@ export class GameRenderer {
       for (const sp of seg.sprites) {
         const img = this.sprites.props[sp.type];
         if (!img) continue;
-        const spriteX = seg.p1.screen.x + (seg.p1.screen.scale * sp.offset * ROAD_WIDTH * CANVAS_WIDTH) / 2;
-        const destW = img.width * seg.p1.screen.scale * ROAD_WIDTH * 1.15;
-        const destH = img.height * seg.p1.screen.scale * ROAD_WIDTH * 1.15;
+        const spriteX = seg.p1.screen.x + seg.p1.screen.scale * sp.offset * ROAD_WIDTH * (CANVAS_WIDTH * 0.42);
+        const spScale = seg.p1.screen.scale * ROAD_WIDTH * 0.72;
+        const destW = img.width * spScale;
+        const destH = img.height * spScale;
         this.drawClippedSprite(ctx, img, spriteX - destW / 2, seg.p1.screen.y - destH, destW, destH, seg.clip);
       }
       if (seg.cars.length > 1) {
@@ -837,17 +859,18 @@ export class GameRenderer {
         const scale = seg.p1.screen.scale + (seg.p2.screen.scale - seg.p1.screen.scale) * percent;
         const sx = seg.p1.screen.x + (seg.p2.screen.x - seg.p1.screen.x) * percent;
         const sy = seg.p1.screen.y + (seg.p2.screen.y - seg.p1.screen.y) * percent;
-        const spriteX = sx + (scale * car.offset * ROAD_WIDTH * CANVAS_WIDTH) / 2;
-        const destW = img.width * scale * ROAD_WIDTH * 1.125;
-        const destH = img.height * scale * ROAD_WIDTH * 1.125;
-        if (destW > 22 && destW < 420 && sy < seg.clip) {
-          ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+        const spriteX = sx + scale * car.offset * ROAD_WIDTH * (CANVAS_WIDTH * 0.42);
+        const carScale = scale * ROAD_WIDTH * 0.72;
+        const destW = img.width * carScale;
+        const destH = img.height * carScale;
+        if (destW > 18 && destW < 340 && sy < seg.clip) {
+          ctx.fillStyle = 'rgba(0, 0, 0, 0.30)';
           ctx.beginPath();
-          ctx.ellipse(spriteX, sy - Math.max(1, destH * 0.03), destW * 0.40, Math.max(1.5, destH * 0.07), 0, 0, Math.PI * 2);
+          ctx.ellipse(spriteX, sy - Math.max(1, destH * 0.03), destW * 0.40, Math.max(1.5, destH * 0.08), 0, 0, Math.PI * 2);
           ctx.fill();
         }
         this.drawClippedSprite(ctx, img, spriteX - destW / 2, sy - destH, destW, destH, seg.clip);
-        if (car.nitroTimer > 0 && destW > 22 && destW < 420 && sy < seg.clip) {
+        if (car.nitroTimer > 0 && destW > 18 && destW < 340 && sy < seg.clip) {
           const fw = Math.max(2, Math.round(destW * 0.065));
           const fh = Math.max(4, Math.round(destH * 0.14));
           ctx.fillStyle = 'rgba(0, 229, 255, 0.85)';
@@ -856,7 +879,7 @@ export class GameRenderer {
         }
       }
 
-      // Draw the other human player in 3D!
+      // Draw the other human player in 3D with a crisp P1/P2 floating tag!
       if (otherP && otherCarDef && seg.index === otherSegIdx) {
         const otherSprites = this.sprites.playerCars[otherCarDef.id];
         if (otherSprites) {
@@ -866,33 +889,56 @@ export class GameRenderer {
           const scale = seg.p1.screen.scale + (seg.p2.screen.scale - seg.p1.screen.scale) * percent;
           const sx = seg.p1.screen.x + (seg.p2.screen.x - seg.p1.screen.x) * percent;
           const sy = seg.p1.screen.y + (seg.p2.screen.y - seg.p1.screen.y) * percent;
-          const spriteX = sx + (scale * otherP.x * ROAD_WIDTH * CANVAS_WIDTH) / 2;
-          const destW = img.width * scale * ROAD_WIDTH * 1.125;
-          const destH = img.height * scale * ROAD_WIDTH * 1.125;
+          const spriteX = sx + scale * otherP.x * ROAD_WIDTH * (CANVAS_WIDTH * 0.42);
+          const carScale = scale * ROAD_WIDTH * 0.72;
+          const destW = img.width * carScale;
+          const destH = img.height * carScale;
+          if (destW > 16 && destW < 340 && sy < seg.clip) {
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
+            ctx.beginPath();
+            ctx.ellipse(spriteX, sy - Math.max(1, destH * 0.03), destW * 0.42, Math.max(1.5, destH * 0.08), 0, 0, Math.PI * 2);
+            ctx.fill();
+          }
           this.drawClippedSprite(ctx, img, spriteX - destW / 2, sy - destH, destW, destH, seg.clip);
+          if (destW > 14 && destW < 300 && sy - destH > 6 && sy < seg.clip) {
+            const ty = Math.round(sy - destH - 5);
+            ctx.fillStyle = 'rgba(8, 12, 26, 0.88)';
+            ctx.fillRect(Math.round(spriteX - 13), ty - 10, 26, 11);
+            ctx.strokeStyle = otherAccent;
+            ctx.lineWidth = 1;
+            ctx.strokeRect(Math.round(spriteX - 13), ty - 10, 26, 11);
+            ctx.font = 'bold 8px monospace';
+            ctx.fillStyle = otherAccent;
+            ctx.textAlign = 'center';
+            ctx.fillText(otherLabel, Math.round(spriteX), ty - 2);
+            ctx.textAlign = 'left';
+          }
         }
       }
     }
 
     if (cfg.isNight || p.inTunnel) {
+      ctx.save();
+      ctx.scale(1, viewH / CANVAS_HEIGHT);
       this.renderHeadlights(ctx, p, p.inTunnel);
+      ctx.restore();
     }
 
-    // 4. Draw this viewport's own player car
+    // 4. Draw this viewport's own player car at exact 1:1 native aspect ratio (96x59 = 68:42!)
     if (carDef && this.sprites.playerCars[carDef.id]) {
       const carSprites = this.sprites.playerCars[carDef.id];
       const mode = p.nitroTimer > 0 ? 'nitro' : p.braking ? 'brake' : 'normal';
       const sprite = carSprites[mode][p.visualSteer] || carSprites.normal[0];
-      const cx = Math.round(CANVAS_WIDTH / 2 + (p.turnRoll || 0) * 9);
-      const cy = Math.round(CANVAS_HEIGHT - 53);
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
+      const cx = Math.round(CANVAS_WIDTH / 2 + (p.turnRoll || 0) * 8);
+      const cy = Math.round(viewH - 34);
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.38)';
       ctx.beginPath();
-      ctx.ellipse(cx, CANVAS_HEIGHT - 12, 56, 7, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx, viewH - 6, 40, 5, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.save();
       ctx.translate(cx, cy);
       ctx.rotate((p.turnRoll || 0) * 0.045);
-      ctx.drawImage(sprite, -69, -43, 138, 86);
+      ctx.drawImage(sprite, -48, -30, 96, 59);
       ctx.restore();
     }
 
