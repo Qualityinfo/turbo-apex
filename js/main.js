@@ -4,6 +4,7 @@ import {
   CARS,
   TRACKS,
   DRIFT_TRACK,
+  DRAG_TRACKS,
   POINTS_TABLE,
   AI_DRIVERS,
   DIFFICULTIES,
@@ -1092,6 +1093,12 @@ class TurboApexApp {
       this.openPreRaceScreen();
     });
 
+    document.getElementById('btn-mode-drag')?.addEventListener('click', () => {
+      this.audio.init();
+      this.mode = 'drag';
+      this.openPreRaceScreen();
+    });
+
     document.getElementById('btn-mode-timeattack')?.addEventListener('click', () => {
       this.audio.init();
       this.mode = 'timeattack';
@@ -1691,12 +1698,15 @@ class TurboApexApp {
     const isChamp = this.mode === 'championship';
     const isElim = this.mode === 'elimination';
     const isDrift = this.mode === 'drift';
+    const isDrag = this.mode === 'drag';
     const isSplit = this.mode === 'split';
     const isTA = this.mode === 'timeattack';
     const rawCar = CARS[this.selectedCarIdx] || CARS[0];
 
     document.getElementById('prerace-mode-tag').textContent = isChamp
       ? `MODO CAMPEONATO (${TRACKS.length} PISTAS)`
+      : isDrag
+      ? '🚦 ARRANCADA 1/4 MILHA (3 MAPAS EXCLUSIVOS)'
       : isTA
       ? '👻 MODO CONTRA-RELÓGIO (CARRO FANTASMA)'
       : isSplit
@@ -1708,6 +1718,8 @@ class TurboApexApp {
       : 'CORRIDA RÁPIDA';
     document.getElementById('prerace-title').textContent = isChamp
       ? 'ESCOLHA A DIFICULDADE E AS VOLTAS'
+      : isDrag
+      ? 'ESCOLHA UMA PISTA DE ARRANCADA 400m (1v1)'
       : isTA
       ? 'ESCOLHA A PISTA — DESAFIE SEU CARRO FANTASMA!'
       : isSplit
@@ -1720,6 +1732,8 @@ class TurboApexApp {
     document.getElementById('prerace-car-chip').textContent = `${isSplit ? 'P1: ' : ''}${rawCar.name} • ${rawCar.maxKmh} KM/H`;
     document.getElementById('btn-track-start').textContent = isChamp
       ? '🏆 INICIAR CAMPEONATO!'
+      : isDrag
+      ? '🚦 LARGAR ARRANCADA!'
       : isTA
       ? '👻 INICIAR CONTRA-RELÓGIO!'
       : isSplit
@@ -1731,7 +1745,7 @@ class TurboApexApp {
       : '🏁 LARGAR!';
 
     const compGroup = document.getElementById('compound-group');
-    if (compGroup) compGroup.style.display = isDrift ? 'none' : 'flex';
+    if (compGroup) compGroup.style.display = isDrift || isDrag ? 'none' : 'flex';
 
     // Show 2P setup bar only in Split-Screen mode
     const splitBar = document.getElementById('split-setup-bar');
@@ -1740,16 +1754,17 @@ class TurboApexApp {
       if (isSplit) this.updateP2CarLabel();
     }
 
-    // Hide laps picker in Elimination mode (always 6 knockout laps)
+    // Hide laps picker in Elimination & Drag modes
     const lapsGroup = document.getElementById('laps-buttons')?.closest('.pcr-mini-group');
-    if (lapsGroup) lapsGroup.style.display = isElim ? 'none' : 'flex';
+    if (lapsGroup) lapsGroup.style.display = isElim || isDrag ? 'none' : 'flex';
 
-    if (isChamp || isDrift) this.selectedTrackIdx = 0;
+    if (isChamp || isDrift || isDrag) this.selectedTrackIdx = 0;
     this.renderTrackCards();
     this.showScreen('track');
   }
 
   getActiveTrackList() {
+    if (this.mode === 'drag') return DRAG_TRACKS;
     return this.mode === 'drift' ? [DRIFT_TRACK, ...TRACKS] : TRACKS;
   }
 
@@ -1763,11 +1778,21 @@ class TurboApexApp {
       card.className = `select-card ${idx === this.selectedTrackIdx ? 'selected' : ''}`;
       if (tr.exclusiveDrift) {
         card.style.borderColor = idx === this.selectedTrackIdx ? '#facc15' : '#d946ef';
+      } else if (tr.exclusiveDrag) {
+        card.style.borderColor = idx === this.selectedTrackIdx ? '#facc15' : '#f97316';
       }
       const best = this.records[tr.id] ? formatTime(this.records[tr.id]) : '--:--.--';
 
-      const lapsLabel = this.mode === 'elimination' ? `${TOTAL_AI_CARS} Voltas (Eliminação)` : `${this.selectedLaps} ${this.selectedLaps === 1 ? 'Volta' : 'Voltas'}`;
-      const exclBadge = tr.exclusiveDrift ? `<span class="lock-pill" style="border-color:#e879f9;color:#e879f9">★ EXCLUSIVO</span>` : '';
+      const lapsLabel = tr.exclusiveDrag
+        ? '400m • Duelo 1v1'
+        : this.mode === 'elimination'
+          ? `${TOTAL_AI_CARS} Voltas (Eliminação)`
+          : `${this.selectedLaps} ${this.selectedLaps === 1 ? 'Volta' : 'Voltas'}`;
+      const exclBadge = tr.exclusiveDrift
+        ? `<span class="lock-pill" style="border-color:#e879f9;color:#e879f9">★ EXCLUSIVO</span>`
+        : tr.exclusiveDrag
+          ? `<span class="lock-pill" style="border-color:#f97316;color:#fb923c">🚦 EXCLUSIVO</span>`
+          : '';
       card.innerHTML = `
         <div class="card-preview" style="background: linear-gradient(180deg, ${tr.skyTop} 0%, ${tr.skyBot} 55%, ${tr.groundLight} 56%, ${tr.roadDark} 100%);">
           ${exclBadge}
@@ -2983,6 +3008,8 @@ class TurboApexApp {
         ? 'elimination'
         : this.mode === 'drift'
         ? 'drift'
+        : this.mode === 'drag'
+        ? 'drag'
         : this.mode === 'split'
         ? 'split'
         : this.mode === 'timeattack'

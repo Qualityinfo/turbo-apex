@@ -61,7 +61,10 @@ export function buildTrack(trackConfig) {
   // Start/finish straight
   addStraight(50);
 
-  if (trackConfig.id === 'coast') {
+  if (trackConfig.exclusiveDrag) {
+    // Pure 1/4-mile straight drag strip (450 total segments = ~11-14s full-throttle run!)
+    addStraight(400);
+  } else if (trackConfig.id === 'coast') {
     addCurve(60, 2.2, 12);
     addStraight(30);
     addHill(50, -12);
@@ -275,8 +278,8 @@ export function buildTrack(trackConfig) {
     }
   };
 
-  // Build TWO separate Pit Stops per racing track (Main Straight + Second-Half Straight; omitted on exclusive Drift Touge)
-  if (!trackConfig.exclusiveDrift) {
+  // Build TWO separate Pit Stops per racing track (omitted on exclusive Drift Touge & Drag Strips)
+  if (!trackConfig.exclusiveDrift && !trackConfig.exclusiveDrag) {
     // Pit Stop #1: Main straight right after Start/Finish
     buildPitLaneAt(8, false);
 

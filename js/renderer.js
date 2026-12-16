@@ -1832,6 +1832,47 @@ export class GameRenderer {
       ctx.fillText(`🌐 LAN ${ms}ms`, 16, 10 + panelH + 16);
     }
 
+    // Dedicated 1/4-Mile Drag Racing Progress Bar (0m -> 400m) + Live Duel Tracker!
+    if (engine.raceType === 'drag' && engine.track) {
+      const tLen = Math.max(1, engine.track.trackLength);
+      const pFrac = Math.max(0, Math.min(1, p.totalDistance / tLen));
+      const rival = engine.aiCars[0];
+      const rFrac = rival ? Math.max(0, Math.min(1, rival.totalDistance / tLen)) : 0;
+      const barW = 224;
+      const bx = Math.round(CANVAS_WIDTH / 2 - barW / 2);
+      const by = 42;
+
+      ctx.fillStyle = 'rgba(8, 12, 26, 0.88)';
+      ctx.fillRect(bx - 10, by - 14, barW + 20, 34);
+      ctx.strokeStyle = '#f97316';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(bx - 10, by - 14, barW + 20, 34);
+
+      ctx.font = 'bold 9px monospace';
+      ctx.fillStyle = '#facc15';
+      ctx.textAlign = 'left';
+      ctx.fillText(`🚦 ARRANCADA 400m • ${Math.round(pFrac * 400)}m`, bx - 4, by - 3);
+      ctx.textAlign = 'right';
+      ctx.fillStyle = pFrac >= rFrac ? '#32ff7e' : '#ff3b6b';
+      ctx.fillText(pFrac >= rFrac ? 'NA FRENTE!' : 'ATRÁS!', bx + barW + 4, by - 3);
+
+      // Track bar
+      ctx.fillStyle = '#17203b';
+      ctx.fillRect(bx, by + 3, barW, 10);
+      // 100m / 200m / 300m tick marks
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(bx + Math.round(barW * 0.25), by + 3, 1, 10);
+      ctx.fillRect(bx + Math.round(barW * 0.5), by + 3, 1, 10);
+      ctx.fillRect(bx + Math.round(barW * 0.75), by + 3, 1, 10);
+      // Rival marker (red/orange)
+      ctx.fillStyle = '#ff3b6b';
+      ctx.fillRect(bx + Math.round(rFrac * (barW - 8)), by + 9, 8, 4);
+      // Player marker (cyan)
+      ctx.fillStyle = '#00e5ff';
+      ctx.fillRect(bx + Math.round(pFrac * (barW - 8)), by + 3, 8, 5);
+      ctx.textAlign = 'left';
+    }
+
     if (isDriftMode) {
       const laps = cfg.laps || 3;
       const goldTarget = laps * 10000;

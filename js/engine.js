@@ -232,15 +232,16 @@ export class RaceEngine {
     this.resetState();
     this.raceType = raceType;
     const isDuel = raceType === 'duel';
+    const isDrag = raceType === 'drag';
     const isTimeAttack = raceType === 'timeattack';
     const isLegend = !!(extraOpts && extraOpts.legendMode);
-    const finalLaps = raceType === 'elimination' ? TOTAL_AI_CARS : (lapsOverride || trackConfig.laps);
+    const finalLaps = isDrag ? 1 : raceType === 'elimination' ? TOTAL_AI_CARS : (lapsOverride || trackConfig.laps);
     const effectiveTrack = { ...trackConfig, laps: finalLaps };
     this.track = buildTrack(effectiveTrack);
     this.carDef = carDef;
     this.difficulty = difficulty;
     this.gearboxMode = gearboxMode;
-    this.activeRacers = isTimeAttack ? 1 : raceType === 'split' ? 6 : isDuel ? 2 : TOTAL_AI_CARS + 1;
+    this.activeRacers = isTimeAttack ? 1 : raceType === 'split' ? 6 : (isDuel || isDrag) ? 2 : TOTAL_AI_CARS + 1;
     this.lastEliminatedLap = 0;
     this.playerEliminated = false;
     this.maxPlayerKmh = clamp(Math.round(carDef.maxKmh || DEFAULT_SPEED_LIMIT_KMH), MIN_SPEED_LIMIT_KMH, MAX_SPEED_LIMIT_KMH);
@@ -251,7 +252,8 @@ export class RaceEngine {
     this.player.tireCompound = chosenCompound;
     this.player.nextPitCompound = chosenCompound;
     this.player.z = 0;
-    this.player.x = raceType === 'split' ? -0.45 : 0;
+    this.player.x = isDrag ? -0.38 : raceType === 'split' ? -0.45 : 0;
+    this.player.trapSpeedKmh = 0;
 
     // Setup Ghost Car playback if provided (Time Attack)
     if (isTimeAttack) {
@@ -343,7 +345,7 @@ export class RaceEngine {
     // Gentle class scaling when player installs Garage upgrades (still keeps player upgrades clearly advantageous)
     const accelRatio = clamp((carDef.physics.accel || 4600) / 4800, 0.94, 1.18);
     const upgradeScale = 1 + (accelRatio - 1) * 0.32;
-    const aiCount = raceType === 'drift' || isTimeAttack ? 0 : isDuel ? 1 : raceType === 'split' || raceType === 'lan' ? 4 : TOTAL_AI_CARS;
+    const aiCount = raceType === 'drift' || isTimeAttack ? 0 : (isDuel || isDrag) ? 1 : raceType === 'split' || raceType === 'lan' ? 4 : TOTAL_AI_CARS;
     const legendBoost = isLegend ? 1.035 : 1.0;
 
     // Classification Grid (Championship Round 2+): leader starts in Pole Position!
@@ -361,11 +363,15 @@ export class RaceEngine {
     }
 
     for (let i = 0; i < aiCount; i++) {
-      const driver = isDuel ? AI_DRIVERS[AI_DRIVERS.length - 1] : AI_DRIVERS[i];
-      const aiName = isDuel && extraOpts?.bossName ? extraOpts.bossName : driver.name;
+      const driver = (isDuel || isDrag) ? AI_DRIVERS[AI_DRIVERS.length - 1] : AI_DRIVERS[i];
+      const aiName = isDrag ? 'RIVAL DRAG' : (isDuel && extraOpts?.bossName ? extraOpts.bossName : driver.name);
       let startZ;
       let startLane = lanes[i % 3];
-      if (gridOrder) {
+      if (isDrag) {
+        // Side-by-side 1/4-mile drag start!
+        startZ = Math.round(CAMERA_DEPTH * CAMERA_HEIGHT * (180 / 170));
+        startLane = 0.38;
+      } else if (gridOrder) {
         const gPos = gridOrder.indexOf(aiName);
         const totalSlots = aiCount + 1;
         const slotFromBack = gPos >= 0 ? Math.max(0, totalSlots - 1 - gPos) : i;
@@ -390,9 +396,9 @@ export class RaceEngine {
         targetOffset: startLane,
         z: startZ,
         speed: 0,
-        maxSpeed: Math.min(this.maxPlayerSpeed * 0.985, baseAiSpeed),
+        maxSpeed: isDrag ? this.maxPlayerSpeed * (0.94 + difficulty.aiSpeedMult * 0.04) : Math.min(this.maxPlayerSpeed * 0.985, baseAiSpeed),
         lap: 1,
-        totalDistance: startZ,
+        totalDistance: isDrag ? 0 : startZ,
         finished: false,
         eliminated: false,
         finishTime: 0,
@@ -443,7 +449,7 @@ export class RaceEngine {
   }
 
   spawnOilSlick(segIdx, offset, isDynamic = true) {
-    if (!this.track || this.track.config.exclusiveDrift) return false;
+    if (!this.track || this.track.config.exclusiveDrift || this.track.config.exclusiveDrag) return false;
     if (isDynamic && this.dynamicOilCount >= 6) return false;
     const segs = this.track.segments;
     const len = segs.length;
@@ -1560,6 +1566,12 @@ export class RaceEngine {
           this.ghostSampleTimer = 0;
         }
         if (p.lap >= this.track.config.laps) {
+          if (this.raceType === 'drag') {
+            p.trapSpeedKmh = Math.min(
+              this.maxPlayerKmh + (p.nitroSpeedBonusKmh || 0),
+              Math.round((p.speed / 12600) * 295)
+            );
+          }
           // Bank any active drift points on crossing the finish line!
           if (this.raceType === 'drift' && p.driftPending > 0 && !p.offRoad) {
             p.driftScore += Math.round(p.driftPending * p.driftCombo);

@@ -1,6 +1,6 @@
-// TURBO APEX 16 — PWA Service Worker v24 (Full Championship Season Hub, F1/GT Grid, Weather Forecast & Save)
+// TURBO APEX 16 — PWA Service Worker v25 (1/4-Mile Drag Racing Mode + 3 Exclusive Drag Strips)
 
-const CACHE_NAME = 'turbo-apex-16-pwa-v24';
+const CACHE_NAME = 'turbo-apex-16-pwa-v25';
 const CORE_ASSETS = [
   './',
   './index.html',
