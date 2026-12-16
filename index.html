@@ -400,7 +400,10 @@
             <span class="step-tag">MULTIPLAYER NA MESMA REDE WI-FI / LAN</span>
             <h2>🌐 REDE LOCAL (LAN)</h2>
           </div>
-          <button id="lan-url-chip" class="credits-pill lan-url-btn" title="Clique para copiar o endereço">🔗 CARREGANDO IP...</button>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <span id="lan-ping-chip" class="car-speed-badge hidden">🟢 --ms</span>
+            <button id="lan-url-chip" class="credits-pill lan-url-btn" title="Clique para copiar o endereço">🔗 CARREGANDO IP...</button>
+          </div>
         </div>
 
         <div id="lan-status-msg" class="lan-status-msg hidden"></div>
@@ -440,6 +443,21 @@
               <span id="lan-player-count" class="car-speed-badge">1/4 JOGADORES</span>
             </div>
             <div id="lan-players-list" class="lan-players-list"></div>
+            <div class="lan-room-car-picker">
+              <span>SEU CARRO:</span>
+              <button id="btn-lan-car-prev" class="diff-btn pcr-sm">◀</button>
+              <b id="lan-room-car-name">BLAZE GT</b>
+              <button id="btn-lan-car-next" class="diff-btn pcr-sm">▶</button>
+            </div>
+            <div class="lan-quick-chat">
+              <div id="lan-chat-log" class="lan-chat-log"></div>
+              <div class="lan-chat-btns">
+                <button class="diff-btn pcr-sm lan-emote-btn" data-chat="👋 Oi pessoal!">👋 Oi</button>
+                <button class="diff-btn pcr-sm lan-emote-btn" data-chat="🏎️ Bora correr!">🏎️ Bora</button>
+                <button class="diff-btn pcr-sm lan-emote-btn" data-chat="🔥 Pronto pro racha!">🔥 Pronto</button>
+                <button class="diff-btn pcr-sm lan-emote-btn" data-chat="🏆 GG!">🏆 GG</button>
+              </div>
+            </div>
           </div>
 
           <div class="lan-box">
@@ -468,6 +486,7 @@
             </div>
             <div id="lan-guest-wait" class="lan-wait-msg hidden">⏳ Aguardando o HOST iniciar a corrida...</div>
             <div class="lan-room-actions">
+              <button id="btn-lan-ready" class="retro-btn secondary">✅ PRONTO</button>
               <button id="btn-lan-start" class="retro-btn primary" style="flex:1;">🏁 INICIAR CORRIDA LAN!</button>
               <button id="btn-lan-leave" class="retro-btn ghost">SAIR</button>
             </div>

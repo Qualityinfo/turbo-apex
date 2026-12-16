@@ -1663,6 +1663,62 @@ kbd {
   margin-top: auto;
 }
 
+.lan-room-car-picker {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 5px;
+  background: rgba(10, 16, 34, 0.85);
+  border: 1px solid #2b3c6e;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #cbd5e1;
+}
+
+.lan-room-car-picker b {
+  color: #00e5ff;
+  letter-spacing: 0.6px;
+}
+
+.lan-quick-chat {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: auto;
+}
+
+.lan-chat-log {
+  min-height: 36px;
+  max-height: 48px;
+  overflow: hidden;
+  padding: 4px 7px;
+  border-radius: 4px;
+  background: rgba(6, 10, 24, 0.82);
+  border: 1px solid #23325b;
+  font-size: 10px;
+  color: #cbd5e1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.lan-chat-line b {
+  color: #facc15;
+}
+
+.lan-chat-btns {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+
+.lan-emote-btn {
+  padding: 3px 4px !important;
+  font-size: 9.5px !important;
+}
+
 .pcr-menu-stack {
   width: 100%;
   max-width: 740px;

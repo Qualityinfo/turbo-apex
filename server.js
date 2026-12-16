@@ -125,6 +125,7 @@ function serializeRoom(room) {
       carName: c.carName,
       paintId: c.paintId,
       isHost: c.id === room.hostId,
+      ready: !!c.ready,
       slot: slot++,
     });
   }
@@ -191,6 +192,7 @@ function handleMessage(client, msg) {
     client.carId = sanitizeText(msg.carId, 'BLAZE', 20).toLowerCase();
     client.carName = sanitizeText(msg.carName, 'BLAZE GT', 20);
     client.paintId = sanitizeText(msg.paintId, 'STOCK', 20).toLowerCase();
+    client.ready = true;
 
     const code = makeRoomCode();
     const room = {
@@ -228,6 +230,7 @@ function handleMessage(client, msg) {
     client.carId = sanitizeText(msg.carId, 'BLAZE', 20).toLowerCase();
     client.carName = sanitizeText(msg.carName, 'BLAZE GT', 20);
     client.paintId = sanitizeText(msg.paintId, 'STOCK', 20).toLowerCase();
+    client.ready = false;
     client.roomCode = code;
     room.clients.set(client.id, client);
     broadcastRoomState(room);
@@ -244,11 +247,27 @@ function handleMessage(client, msg) {
   } else if (msg.type === 'update_profile') {
     const room = rooms.get(client.roomCode);
     if (!room) return;
-    if (msg.name) client.name = String(msg.name).slice(0, 14).toUpperCase();
-    if (msg.carId) client.carId = String(msg.carId);
-    if (msg.carName) client.carName = String(msg.carName);
-    if (msg.paintId) client.paintId = String(msg.paintId);
+    if (msg.name) client.name = sanitizeText(msg.name, client.name || `PILOTO ${client.id}`, 14);
+    if (msg.carId) client.carId = sanitizeText(msg.carId, 'BLAZE', 20).toLowerCase();
+    if (msg.carName) client.carName = sanitizeText(msg.carName, 'BLAZE GT', 20);
+    if (msg.paintId) client.paintId = sanitizeText(msg.paintId, 'STOCK', 20).toLowerCase();
     broadcastRoomState(room);
+  } else if (msg.type === 'toggle_ready') {
+    const room = rooms.get(client.roomCode);
+    if (!room || room.status !== 'lobby') return;
+    client.ready = !client.ready;
+    broadcastRoomState(room);
+  } else if (msg.type === 'chat') {
+    const room = rooms.get(client.roomCode);
+    if (!room) return;
+    const text = String(msg.text || '').replace(/[<>]/g, '').trim().slice(0, 48);
+    if (!text) return;
+    const payload = { type: 'chat', id: client.id, name: client.name || `P${client.id}`, text };
+    for (const c of room.clients.values()) {
+      sendJson(c, payload);
+    }
+  } else if (msg.type === 'ping') {
+    sendJson(client, { type: 'pong', t: Number(msg.t) || 0 });
   } else if (msg.type === 'start_race') {
     const room = rooms.get(client.roomCode);
     if (!room || room.hostId !== client.id) return;
@@ -265,6 +284,9 @@ function handleMessage(client, msg) {
     const room = rooms.get(client.roomCode);
     if (!room) return;
     room.status = 'lobby';
+    for (const c of room.clients.values()) {
+      c.ready = c.id === room.hostId;
+    }
     broadcastRoomState(room);
   } else if (msg.type === 'state') {
     // High-frequency race telemetry relay to all other players in the same room

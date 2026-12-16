@@ -7,11 +7,15 @@ export class LanClient {
     this.room = null;
     this.connected = false;
     this.lastSendTime = 0;
+    this.pingMs = null;
+    this._pingTimer = null;
 
     this.onRoomState = null;
     this.onRaceStart = null;
     this.onPeerState = null;
     this.onPlayerLeft = null;
+    this.onChat = null;
+    this.onPing = null;
     this.onError = null;
     this.onDisconnect = null;
   }
@@ -38,15 +42,19 @@ export class LanClient {
 
         ws.onopen = () => {
           this.connected = true;
+          this.startPingLoop();
           resolve(true);
         };
         ws.onerror = () => {
           this.connected = false;
+          this.stopPingLoop();
           resolve(false);
         };
         ws.onclose = () => {
           this.connected = false;
           this.room = null;
+          this.pingMs = null;
+          this.stopPingLoop();
           if (this.onDisconnect) this.onDisconnect();
         };
         ws.onmessage = (ev) => {
@@ -54,6 +62,10 @@ export class LanClient {
             const msg = JSON.parse(ev.data);
             if (msg.type === 'welcome') {
               this.myId = msg.id;
+            } else if (msg.type === 'pong') {
+              const rtt = Math.max(1, Math.round(performance.now() - (Number(msg.t) || 0)));
+              this.pingMs = rtt;
+              if (this.onPing) this.onPing(rtt);
             } else if (msg.type === 'room_state') {
               this.room = msg.room;
               if (this.onRoomState) this.onRoomState(msg.room);
@@ -62,6 +74,8 @@ export class LanClient {
               if (this.onRaceStart) this.onRaceStart(msg.room);
             } else if (msg.type === 'peer_state') {
               if (this.onPeerState) this.onPeerState(msg);
+            } else if (msg.type === 'chat') {
+              if (this.onChat) this.onChat(msg);
             } else if (msg.type === 'player_left') {
               if (this.onPlayerLeft) this.onPlayerLeft(msg.id);
             } else if (msg.type === 'error') {
@@ -108,13 +122,42 @@ export class LanClient {
     this.send({ type: 'start_race' });
   }
 
+  startPingLoop() {
+    this.stopPingLoop();
+    this.send({ type: 'ping', t: performance.now() });
+    this._pingTimer = setInterval(() => {
+      if (this.connected) {
+        this.send({ type: 'ping', t: performance.now() });
+      }
+    }, 2000);
+  }
+
+  stopPingLoop() {
+    if (this._pingTimer) {
+      clearInterval(this._pingTimer);
+      this._pingTimer = null;
+    }
+  }
+
+  updateProfile(profile) {
+    this.send({ type: 'update_profile', ...profile });
+  }
+
+  toggleReady() {
+    this.send({ type: 'toggle_ready' });
+  }
+
+  sendChat(text) {
+    this.send({ type: 'chat', text });
+  }
+
   backToLobby() {
     this.send({ type: 'back_to_lobby' });
   }
 
   sendRaceState(p, nowMs, force = false) {
     if (!this.connected || !this.room) return;
-    if (!force && nowMs - this.lastSendTime < 33) return; // ~30Hz sync
+    if (!force && nowMs - this.lastSendTime < 25) return; // 40Hz smooth sync
     this.lastSendTime = nowMs;
     this.send({
       type: 'state',

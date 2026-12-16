@@ -180,6 +180,7 @@ export class RaceEngine {
 
     this.aiCars = [];
     this.remotePlayers = new Map();
+    this.lanPingMs = null;
     this.particles = [];
     this.impactFx = [];
     this._dirtyCarSegments = [];
@@ -472,6 +473,8 @@ export class RaceEngine {
           totalDistance: 0,
           finished: false,
           finishTime: 0,
+          predictTimer: 0,
+          hitTimer: 0,
         });
       }
     }
@@ -496,6 +499,7 @@ export class RaceEngine {
     rp.totalDistance = Number(msg.totalDistance) || 0;
     rp.finished = !!msg.finished;
     rp.finishTime = Number(msg.finishTime) || 0;
+    rp.predictTimer = 0;
   }
 
   removeRemotePlayer(id) {
@@ -1561,11 +1565,17 @@ export class RaceEngine {
     this.skyOffset += playerSeg.curve * speedRatio * dt * 18;
     this.hillOffset += playerSeg.curve * speedRatio * dt * 42;
 
-    // --- UPDATE REMOTE LAN PLAYERS (smooth 60fps interpolation from 30Hz network state) ---
+    // --- UPDATE REMOTE LAN PLAYERS (60fps dead-reckoning prediction + smooth interpolation + slipstream & soft collision) ---
     if (this.remotePlayers.size > 0) {
       const tLen = this.track.trackLength;
-      const lerpFactor = Math.min(1, dt * 16);
+      const lerpFactor = Math.min(1, dt * 18);
       for (const rp of this.remotePlayers.values()) {
+        if (rp.hitTimer > 0) rp.hitTimer = Math.max(0, rp.hitTimer - dt);
+        // Short velocity dead-reckoning between 40Hz packets eliminates Wi-Fi stutter!
+        rp.predictTimer = Math.min(0.24, (rp.predictTimer || 0) + dt);
+        if (rp.predictTimer < 0.22 && rp.speed > 50 && !rp.finished) {
+          rp.targetZ = (rp.targetZ + rp.speed * dt + tLen) % tLen;
+        }
         let dz = rp.targetZ - rp.z;
         if (dz < -tLen / 2) dz += tLen;
         if (dz > tLen / 2) dz -= tLen;
@@ -1576,6 +1586,30 @@ export class RaceEngine {
         }
         rp.x += (rp.targetX - rp.x) * lerpFactor;
         rp.offset = rp.x;
+
+        // LAN Slipstream & fair elastic side-bump against remote human friends
+        if (p1Active && !p.pitting) {
+          let relZ = rp.z - visualPlayerZ;
+          if (relZ < -tLen / 2) relZ += tLen;
+          if (relZ > tLen / 2) relZ -= tLen;
+          const dxLan = Math.abs(p.x - rp.x);
+          // Slipstream draft behind a LAN friend!
+          if (relZ > 180 && relZ < 1550 && dxLan < 0.36 && p.speed > 4200) {
+            p.slipstream = Math.min(1, p.slipstream + dt * 0.95);
+          }
+          // Gentle elastic bump when touching a LAN friend
+          if (Math.abs(relZ) < 165 && dxLan < 0.34 && p.hitCooldown <= 0) {
+            const pushDir = p.x >= rp.x ? 1 : -1;
+            p.hitCooldown = 0.42;
+            rp.hitTimer = 0.32;
+            p.bumpVelX = clamp((p.bumpVelX || 0) + pushDir * 1.15, -2.0, 2.0);
+            p.speed = Math.max(1500, p.speed * 0.92);
+            this.shakeTimer = 0.14;
+            this.shakeIntensity = 4;
+            this.audio.playCollision(0.55);
+            this.spawnCollisionParticles(CANVAS_WIDTH / 2 - pushDir * 24, CANVAS_HEIGHT - 68, 0.55);
+          }
+        }
       }
     }
 

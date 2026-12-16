@@ -703,6 +703,32 @@ export class GameRenderer {
       this.renderSplitHUD(ctx, engine, engine.player, engine.maxPlayerKmh, engine.position, 1, 0);
       this.renderSplitHUD(ctx, engine, engine.player2, engine.maxPlayer2Kmh, engine.position2, 2, halfH + 2);
 
+      // Live P1 vs P2 Head-to-Head Gap Pill centered on the split divider!
+      if (engine.phase === 'racing' && engine.player2) {
+        const diffUnits = engine.player.totalDistance - engine.player2.totalDistance;
+        const diffMeters = Math.round(Math.abs(diffUnits) / 42);
+        const label =
+          diffMeters < 5
+            ? '⚔ LADO A LADO!'
+            : diffUnits > 0
+              ? `⚔ P1 +${diffMeters}m`
+              : `⚔ P2 +${diffMeters}m`;
+        const col = diffMeters < 5 ? '#32ff7e' : diffUnits > 0 ? '#00e5ff' : '#facc15';
+        const pillW = 104;
+        const px = Math.round(CANVAS_WIDTH / 2 - pillW / 2);
+        const py = halfH - 8;
+        ctx.fillStyle = 'rgba(8, 12, 26, 0.92)';
+        ctx.fillRect(px, py, pillW, 17);
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(px, py, pillW, 17);
+        ctx.font = 'bold 9px monospace';
+        ctx.fillStyle = col;
+        ctx.textAlign = 'center';
+        ctx.fillText(label, CANVAS_WIDTH / 2, py + 12);
+        ctx.textAlign = 'left';
+      }
+
       // Shared start countdown lights centered over the split divider
       if (engine.phase === 'countdown') {
         const sec = Math.ceil(engine.countdownTimer);
@@ -1744,6 +1770,21 @@ export class GameRenderer {
     ctx.strokeStyle = isDriftMode ? '#d946ef' : '#3a4f8a';
     ctx.lineWidth = 1.5;
     ctx.strokeRect(10, 10, 174, panelH);
+
+    // Live LAN Ping & Sync Quality Pill below top-left panel during LAN races
+    if (engine.raceType === 'lan' && engine.lanPingMs !== null) {
+      const ms = engine.lanPingMs;
+      const pCol = ms <= 45 ? '#32ff7e' : ms <= 100 ? '#facc15' : '#ff3b6b';
+      ctx.fillStyle = 'rgba(8, 12, 26, 0.86)';
+      ctx.fillRect(10, 10 + panelH + 4, 90, 17);
+      ctx.strokeStyle = pCol;
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(10, 10 + panelH + 4, 90, 17);
+      ctx.font = 'bold 9px monospace';
+      ctx.fillStyle = pCol;
+      ctx.textAlign = 'left';
+      ctx.fillText(`🌐 LAN ${ms}ms`, 16, 10 + panelH + 16);
+    }
 
     if (isDriftMode) {
       const laps = cfg.laps || 3;

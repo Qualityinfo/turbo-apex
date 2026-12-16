@@ -2838,6 +2838,26 @@ class TurboApexApp {
         this.engine.removeRemotePlayer(id);
       }
     };
+    this.lan.onPing = (ms) => {
+      if (this.engine) this.engine.lanPingMs = ms;
+      const chip = document.getElementById('lan-ping-chip');
+      if (chip) {
+        chip.classList.remove('hidden');
+        const dot = ms <= 45 ? '🟢' : ms <= 100 ? '🟡' : '🔴';
+        chip.textContent = `${dot} ${ms}ms`;
+        chip.style.borderColor = ms <= 45 ? '#32ff7e' : ms <= 100 ? '#facc15' : '#ff3b6b';
+        chip.style.color = ms <= 45 ? '#32ff7e' : ms <= 100 ? '#facc15' : '#ff3b6b';
+      }
+    };
+    this.lan.onChat = (msg) => {
+      const log = document.getElementById('lan-chat-log');
+      if (!log) return;
+      const line = document.createElement('div');
+      line.className = 'lan-chat-line';
+      line.innerHTML = `<b>${this.escapeHtml(msg.name)}:</b> ${this.escapeHtml(msg.text)}`;
+      log.appendChild(line);
+      while (log.children.length > 3) log.removeChild(log.firstChild);
+    };
     this.lan.onError = (message) => {
       this.showLanStatus(message);
     };
@@ -2942,6 +2962,34 @@ class TurboApexApp {
       this.lan.startRace();
     });
 
+    document.getElementById('btn-lan-ready')?.addEventListener('click', () => {
+      this.lan.toggleReady();
+    });
+
+    const cycleLanCar = (delta) => {
+      const unlocked = CARS.map((c, idx) => ({ c, idx })).filter(({ c }) => this.isCarUnlocked(c));
+      if (!unlocked.length) return;
+      const pos = Math.max(0, unlocked.findIndex((u) => u.idx === this.selectedCarIdx));
+      const next = unlocked[(pos + delta + unlocked.length) % unlocked.length];
+      this.selectedCarIdx = next.idx;
+      this.saveGarage();
+      const myCarEl = document.getElementById('lan-my-car');
+      const roomCarEl = document.getElementById('lan-room-car-name');
+      if (myCarEl) myCarEl.textContent = next.c.name;
+      if (roomCarEl) roomCarEl.textContent = next.c.name;
+      if (this.lan.room) {
+        this.lan.updateProfile(this.getLanProfile());
+      }
+    };
+    document.getElementById('btn-lan-car-prev')?.addEventListener('click', () => cycleLanCar(-1));
+    document.getElementById('btn-lan-car-next')?.addEventListener('click', () => cycleLanCar(1));
+
+    document.querySelectorAll('.lan-emote-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (this.lan.room) this.lan.sendChat(btn.dataset.chat || '');
+      });
+    });
+
     document.getElementById('btn-lan-leave')?.addEventListener('click', () => {
       this.lan.leaveRoom();
       document.getElementById('lan-room-view')?.classList.add('hidden');
@@ -3019,17 +3067,26 @@ class TurboApexApp {
     document.getElementById('lan-player-count').textContent = `${room.players.length}/4 JOGADORES`;
 
     const isHost = room.hostId === this.lan.myId;
+    const myEntry = room.players.find((pl) => pl.id === this.lan.myId);
     const listEl = document.getElementById('lan-players-list');
     if (listEl) {
       listEl.innerHTML = room.players
         .map(
           (pl) => `
           <div class="lan-player-row ${pl.id === this.lan.myId ? 'is-me' : ''}">
-            <span><b>${this.escapeHtml(pl.name)}</b> ${pl.isHost ? '<span style="color:#ffcc00">[HOST]</span>' : ''}</span>
+            <span><b>${this.escapeHtml(pl.name)}</b> ${pl.isHost ? '<span style="color:#ffcc00">[HOST]</span>' : ''} ${pl.ready ? '<span style="color:#32ff7e">✅</span>' : '<span style="color:#94a3b8">⏳</span>'}</span>
             <span style="color:#32ff7e">${this.escapeHtml(pl.carName)}</span>
           </div>`
         )
         .join('');
+    }
+    const roomCarEl = document.getElementById('lan-room-car-name');
+    if (roomCarEl) roomCarEl.textContent = (CARS[this.selectedCarIdx] || CARS[0]).name;
+
+    const readyBtn = document.getElementById('btn-lan-ready');
+    if (readyBtn) {
+      readyBtn.classList.toggle('hidden', isHost);
+      readyBtn.textContent = myEntry && myEntry.ready ? '✅ PRONTO!' : '⏳ PRONTO?';
     }
 
     const trackSel = document.getElementById('lan-track-select');
