@@ -127,6 +127,9 @@
           </div>
 
           <div class="pcr-mp-row">
+            <button id="btn-mode-openworld" class="pcr-mp-btn mp-openworld">
+              <span>🌆</span> <b>MUNDO ABERTO</b> <small>Cidade 2.5D</small>
+            </button>
             <button id="btn-mode-timeattack" class="pcr-mp-btn mp-timeattack">
               <span>👻</span> <b>CONTRA-RELÓGIO</b> <small>Carro Fantasma</small>
             </button>
@@ -642,6 +645,23 @@
             <a id="btn-download-pc-app" href="/api/download-launcher" download="Jogar_TurboApex16.bat" class="retro-btn primary" style="text-decoration:none;text-align:center;">💻 BAIXAR APP PARA PC (1 CLIQUE)</a>
             <button id="btn-copy-mobile-link" class="retro-btn secondary">📱 COPIAR LINK PARA CELULAR</button>
             <button id="btn-install-help-close" class="retro-btn ghost">FECHAR</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- OPEN WORLD 2.5D URBAN SHOP MODAL (Visual + Functional + Advanced GPS) -->
+      <div id="screen-ow-shop" class="overlay-screen modal-dim">
+        <div class="modal-box wide hub-modal-box">
+          <div class="dialogue-topbar">
+            <span class="step-tag">🌆 OFICINA APEX CITY 2.5D • 💰 <span id="ow-shop-credits">500</span> CR</span>
+            <div class="hub-tabs" id="ow-shop-tabs">
+              <button class="diff-btn pcr-sm active" data-owtab="visual">🎨 VISUAL</button>
+              <button class="diff-btn pcr-sm" data-owtab="functional">⚙️ MELHORIAS & GPS</button>
+            </div>
+          </div>
+          <div id="ow-shop-content" class="hub-content"></div>
+          <div class="modal-actions">
+            <button id="btn-ow-shop-close" class="retro-btn primary">▶ VOLTAR À CIDADE</button>
           </div>
         </div>
       </div>
