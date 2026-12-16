@@ -297,7 +297,8 @@ export class RaceEngine {
     this.lastBeep = 4;
 
     // Initialize track weather
-    if (trackConfig.weather === 'rain') {
+    const forecast = extraOpts && extraOpts.forecastWeather ? extraOpts.forecastWeather : null;
+    if (forecast === 'rain' || trackConfig.weather === 'rain') {
       this.weatherType = 'rain';
       this.weatherIntensity = 0.85;
     } else if (trackConfig.weather === 'snow_fog') {
@@ -312,12 +313,18 @@ export class RaceEngine {
     } else {
       this.weatherType = 'clear';
       this.weatherIntensity = 0;
-      // Dynamic Weather on any dry multi-lap race (45% chance of passing rain shower mid-race!)
+      // Dynamic Weather on dry multi-lap races (respects Championship forecast when provided!)
+      const wantsDynamicRain =
+        forecast === 'cloudy'
+          ? true
+          : forecast === 'dry'
+            ? false
+            : (trackConfig.weather === 'dynamic_rain' || Math.random() < 0.45);
       if (
         effectiveTrack.laps >= 2 &&
         raceType !== 'drift' &&
         raceType !== 'timeattack' &&
-        (trackConfig.weather === 'dynamic_rain' || Math.random() < 0.45)
+        wantsDynamicRain
       ) {
         const startLap = effectiveTrack.laps >= 4 ? Math.max(2, Math.floor(effectiveTrack.laps * 0.5)) : 2;
         this.dynamicWeatherPlan = {
@@ -330,7 +337,7 @@ export class RaceEngine {
       }
     }
 
-    // Spawn AI rivals (paced fairly against player's car class & upgrades so races stay competitive!)
+    // Spawn AI rivals (paced fairly against player's car class & upgrades + F1/GT Classification Grid support!)
     const lanes = [-0.55, 0, 0.55];
     const limitScale = this.maxPlayerSpeed / kmhToSpeed(DEFAULT_SPEED_LIMIT_KMH);
     // Gentle class scaling when player installs Garage upgrades (still keeps player upgrades clearly advantageous)
@@ -338,11 +345,37 @@ export class RaceEngine {
     const upgradeScale = 1 + (accelRatio - 1) * 0.32;
     const aiCount = raceType === 'drift' || isTimeAttack ? 0 : isDuel ? 1 : raceType === 'split' || raceType === 'lan' ? 4 : TOTAL_AI_CARS;
     const legendBoost = isLegend ? 1.035 : 1.0;
+
+    // Classification Grid (Championship Round 2+): leader starts in Pole Position!
+    const gridOrder = Array.isArray(extraOpts?.gridOrder) && extraOpts.gridOrder.length > 0 && aiCount > 0 ? extraOpts.gridOrder : null;
+    if (gridOrder) {
+      const playerGridPos = gridOrder.indexOf('VOCÊ');
+      if (playerGridPos >= 0) {
+        const totalSlots = aiCount + 1;
+        const playerSlotFromBack = Math.max(0, totalSlots - 1 - playerGridPos);
+        const playerStartZ = playerSlotFromBack * 2.4 * SEGMENT_LENGTH;
+        this.player.z = playerStartZ;
+        this.player.totalDistance = playerStartZ;
+        this.player.x = lanes[playerGridPos % 3] * 0.6;
+      }
+    }
+
     for (let i = 0; i < aiCount; i++) {
       const driver = isDuel ? AI_DRIVERS[AI_DRIVERS.length - 1] : AI_DRIVERS[i];
-      const gridRank = isDuel ? 1 : TOTAL_AI_CARS - i;
-      const startZ = (gridRank * 2.6 + 2.6) * SEGMENT_LENGTH;
       const aiName = isDuel && extraOpts?.bossName ? extraOpts.bossName : driver.name;
+      let startZ;
+      let startLane = lanes[i % 3];
+      if (gridOrder) {
+        const gPos = gridOrder.indexOf(aiName);
+        const totalSlots = aiCount + 1;
+        const slotFromBack = gPos >= 0 ? Math.max(0, totalSlots - 1 - gPos) : i;
+        // Offset by visual player car distance (~2.4 segs) so visual pole matches true standing
+        startZ = (slotFromBack * 2.4 + 2.4) * SEGMENT_LENGTH;
+        startLane = lanes[(gPos >= 0 ? gPos : i) % 3];
+      } else {
+        const gridRank = isDuel ? 1 : TOTAL_AI_CARS - i;
+        startZ = (gridRank * 2.6 + 2.6) * SEGMENT_LENGTH;
+      }
       const isNemesis = !!(extraOpts && extraOpts.nemesisName && aiName === extraOpts.nemesisName);
       const baseAiSpeed = (10350 + driver.skill * 2150) * difficulty.aiSpeedMult * limitScale * upgradeScale * legendBoost * (isNemesis ? 1.015 : 1.0);
       this.aiCars.push({
@@ -353,8 +386,8 @@ export class RaceEngine {
         aggression: isNemesis ? Math.min(1, driver.aggression + 0.15) : driver.aggression,
         cornering: driver.cornering,
         errorRate: driver.errorRate,
-        offset: lanes[i % 3],
-        targetOffset: lanes[i % 3],
+        offset: startLane,
+        targetOffset: startLane,
         z: startZ,
         speed: 0,
         maxSpeed: Math.min(this.maxPlayerSpeed * 0.985, baseAiSpeed),

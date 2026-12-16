@@ -282,6 +282,75 @@
         </div>
       </div>
 
+      <!-- CHAMPIONSHIP SEASON HUB SCREEN -->
+      <div id="screen-champ-hub" class="overlay-screen">
+        <div class="garage-header">
+          <div>
+            <span class="step-tag" id="champ-season-tag">TEMPORADA OFICIAL • SALVA AUTOMATICAMENTE</span>
+            <h2 id="champ-hub-title">🏆 CAMPEONATO — ETAPA 1/6</h2>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <span id="champ-final-badge" class="car-speed-badge hidden" style="border-color:#ff3b6b;color:#ff3b6b;">⚡ FINAL: 2× PONTOS!</span>
+            <span id="champ-streak-badge" class="car-speed-badge hidden" style="border-color:#32ff7e;color:#32ff7e;">🔥 0 PÓDIOS</span>
+          </div>
+        </div>
+
+        <div class="champ-hub-grid">
+          <!-- Left: Live Championship Standings -->
+          <div class="lan-box champ-standings-box">
+            <div class="lan-box-head">
+              <h3>🏆 CLASSIFICAÇÃO GERAL</h3>
+              <span id="champ-fastest-badge" class="car-speed-badge">⚡ VR: +2 PTS</span>
+            </div>
+            <div id="champ-standings-list" class="champ-standings-list"></div>
+          </div>
+
+          <!-- Right: Next Stage Briefing, Weather Forecast, Grid Position & Tire Picker -->
+          <div class="lan-box champ-stage-box">
+            <div class="lan-box-head">
+              <h3 id="champ-next-track-name">SUNSET COAST</h3>
+              <span id="champ-grid-pos-badge" class="car-speed-badge">🏁 GRID: P7</span>
+            </div>
+            <div id="champ-stage-meta" class="champ-stage-meta">Praia Tropical • 3 Voltas • Médio</div>
+
+            <div id="champ-forecast-card" class="champ-forecast-card">
+              <span id="champ-forecast-ico" class="champ-forecast-ico">☀️</span>
+              <div>
+                <b id="champ-forecast-title">SOL SECO</b>
+                <div id="champ-forecast-desc">Pista seca — pneus Macio ou Médio rendem melhor!</div>
+              </div>
+            </div>
+
+            <div class="champ-tire-section">
+              <span class="pcr-mini-label">ESTRATÉGIA DE PNEU NO GRID:</span>
+              <div class="diff-buttons" id="champ-compound-buttons">
+                <button class="diff-btn pcr-sm comp-soft" data-compound="soft">MACIO</button>
+                <button class="diff-btn pcr-sm comp-medium active" data-compound="medium">MÉDIO</button>
+                <button class="diff-btn pcr-sm comp-hard" data-compound="hard">DURO</button>
+                <button class="diff-btn pcr-sm comp-wet" data-compound="wet">CHUVA</button>
+              </div>
+            </div>
+
+            <div class="champ-rules-mini">
+              <span>⚡ Volta Rápida: <b>+2 PTS</b></span>
+              <span>🔥 2+ Pódios: <b>+1 PT &amp; Bônus CR</b></span>
+              <span>🏆 Etapa 6: <b>2× PONTOS</b></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="screen-footer">
+          <div style="display:flex;gap:8px;">
+            <button id="btn-champ-menu" class="retro-btn ghost">💾 MENU</button>
+            <button id="btn-champ-reset" class="retro-btn ghost" style="border-color:#ff3b6b;color:#ff85a2;">🔄 REINICIAR</button>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button id="btn-champ-garage" class="retro-btn secondary">🔧 GARAGEM</button>
+            <button id="btn-champ-start" class="retro-btn primary">🏁 LARGAR ETAPA!</button>
+          </div>
+        </div>
+      </div>
+
       <!-- CAREER MODE SCREEN (2-Column Paddock Briefing, Team Card & Dynamic League Themes) -->
       <div id="screen-career" class="overlay-screen league-theme-0">
         <div class="garage-header">

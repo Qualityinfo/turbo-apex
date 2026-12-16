@@ -72,6 +72,7 @@ class TurboApexApp {
     this.selectedTrackIdx = 0;
     this.championshipRound = 0;
     this.championshipPoints = {};
+    this.champState = this.loadChampionship();
     this.records = this.loadRecords();
     this.ghosts = this.loadGhosts();
     this.garage = this.loadGarage();
@@ -852,6 +853,7 @@ class TurboApexApp {
       track: 'screen-track',
       garage: 'screen-garage',
       career: 'screen-career',
+      champHub: 'screen-champ-hub',
       lan: 'screen-lan',
       pause: 'screen-pause',
       results: 'screen-results',
@@ -1016,7 +1018,42 @@ class TurboApexApp {
     document.getElementById('btn-mode-championship').addEventListener('click', () => {
       this.audio.init();
       this.mode = 'championship';
+      if (this.champState && !this.champState.completed && this.champState.round < TRACKS.length) {
+        this.championshipRound = this.champState.round;
+        this.championshipPoints = { ...this.champState.points };
+        this.selectedDifficultyIdx = this.champState.difficultyIdx ?? this.selectedDifficultyIdx;
+        this.selectedLaps = this.champState.laps ?? this.selectedLaps;
+        this.openChampionshipHub();
+      } else {
+        this.openPreRaceScreen();
+      }
+    });
+
+    // Championship Season Hub buttons
+    document.getElementById('btn-champ-menu')?.addEventListener('click', () => {
+      this.saveChampionship();
+      this.showScreen('title');
+    });
+    document.getElementById('btn-champ-reset')?.addEventListener('click', () => {
+      this.clearChampionship();
       this.openPreRaceScreen();
+    });
+    document.getElementById('btn-champ-garage')?.addEventListener('click', () => {
+      this.openGarage('champHub', this.selectedCarIdx);
+    });
+    document.getElementById('btn-champ-start')?.addEventListener('click', () => {
+      this.beginRace(this.championshipRound);
+    });
+    document.querySelectorAll('#champ-compound-buttons [data-compound]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.selectedTireCompound = btn.dataset.compound || 'medium';
+        document.querySelectorAll('#champ-compound-buttons [data-compound]').forEach((b) => {
+          b.classList.toggle('active', b.dataset.compound === this.selectedTireCompound);
+        });
+        document.querySelectorAll('#compound-buttons [data-compound]').forEach((b) => {
+          b.classList.toggle('active', b.dataset.compound === this.selectedTireCompound);
+        });
+      });
     });
 
     document.getElementById('btn-mode-quick').addEventListener('click', () => {
@@ -1123,6 +1160,8 @@ class TurboApexApp {
       this.renderCarCards();
       if (this.garageReturnScreen === 'career') {
         this.openCareerScreen();
+      } else if (this.garageReturnScreen === 'champHub') {
+        this.openChampionshipHub();
       } else {
         this.showScreen(this.garageReturnScreen);
       }
@@ -1191,11 +1230,11 @@ class TurboApexApp {
         return;
       }
       if (this.mode === 'championship') {
-        if (this.championshipRound + 1 < TRACKS.length) {
-          this.championshipRound++;
-          this.beginRace(this.championshipRound);
+        if (this.champState && !this.champState.completed && this.championshipRound < TRACKS.length) {
+          this.openChampionshipHub();
         } else {
-          this.startChampionship();
+          this.clearChampionship();
+          this.openPreRaceScreen();
         }
       } else {
         const list = this.getActiveTrackList();
@@ -2758,13 +2797,169 @@ class TurboApexApp {
     this.showScreen('race');
   }
 
+  loadChampionship() {
+    try {
+      const raw = localStorage.getItem('turboApex16_champ_v1');
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed.round !== 'number' || !parsed.points) return null;
+      return parsed;
+    } catch {
+      return null;
+    }
+  }
+
+  saveChampionship() {
+    if (!this.champState) return;
+    try {
+      localStorage.setItem('turboApex16_champ_v1', JSON.stringify(this.champState));
+    } catch { /* ignore */ }
+  }
+
+  clearChampionship() {
+    this.champState = null;
+    try {
+      localStorage.removeItem('turboApex16_champ_v1');
+    } catch { /* ignore */ }
+  }
+
+  generateSeasonForecasts() {
+    return TRACKS.map((t) => {
+      if (t.weather === 'rain' || t.weather === 'snow_fog') return 'rain';
+      const r = Math.random();
+      if (r < 0.45) return 'dry';
+      if (r < 0.80) return 'cloudy';
+      return 'rain';
+    });
+  }
+
   startChampionship() {
     this.championshipRound = 0;
     this.championshipPoints = { VOCÊ: 0 };
-    for (const d of AI_DRIVERS) {
+    const prevRanks = { VOCÊ: 7 };
+    AI_DRIVERS.forEach((d, idx) => {
       this.championshipPoints[d.name] = 0;
+      prevRanks[d.name] = idx + 1;
+    });
+    this.champState = {
+      round: 0,
+      points: { ...this.championshipPoints },
+      prevRanks,
+      podiumStreak: 0,
+      fastestLaps: 0,
+      forecasts: this.generateSeasonForecasts(),
+      difficultyIdx: this.selectedDifficultyIdx,
+      laps: this.selectedLaps,
+      completed: false,
+    };
+    this.saveChampionship();
+    this.openChampionshipHub();
+  }
+
+  getChampionshipOrder() {
+    return Object.entries(this.championshipPoints)
+      .sort((a, b) => {
+        if (b[1] !== a[1]) return b[1] - a[1];
+        return a[0] === 'VOCÊ' ? -1 : b[0] === 'VOCÊ' ? 1 : 0;
+      })
+      .map(([name]) => name);
+  }
+
+  openChampionshipHub() {
+    if (!this.champState) {
+      this.startChampionship();
+      return;
     }
-    this.beginRace(0);
+    this.mode = 'championship';
+    const round = Math.min(this.championshipRound, TRACKS.length - 1);
+    const track = TRACKS[round] || TRACKS[0];
+    const isFinal = round === TRACKS.length - 1;
+    const sorted = Object.entries(this.championshipPoints).sort((a, b) => b[1] - a[1]);
+    const prevRanks = this.champState.prevRanks || {};
+
+    const titleEl = document.getElementById('champ-hub-title');
+    if (titleEl) titleEl.textContent = `🏆 CAMPEONATO — ETAPA ${round + 1}/${TRACKS.length}`;
+
+    document.getElementById('champ-final-badge')?.classList.toggle('hidden', !isFinal);
+    const streakEl = document.getElementById('champ-streak-badge');
+    if (streakEl) {
+      const st = this.champState.podiumStreak || 0;
+      streakEl.classList.toggle('hidden', st < 2);
+      streakEl.textContent = `🔥 ${st} PÓDIOS SEGUIDOS`;
+    }
+
+    const listEl = document.getElementById('champ-standings-list');
+    if (listEl) {
+      listEl.innerHTML = sorted
+        .map(([name, pts], idx) => {
+          const rank = idx + 1;
+          const prev = prevRanks[name] || rank;
+          const deltaHtml =
+            round === 0
+              ? '<span class="delta-eq">•</span>'
+              : rank < prev
+                ? `<span class="delta-up">▲${prev - rank}</span>`
+                : rank > prev
+                  ? `<span class="delta-down">▼${rank - prev}</span>`
+                  : '<span class="delta-eq">•</span>';
+          const crown = idx === 0 && pts > 0 ? '👑 ' : '';
+          return `<div class="champ-row ${name === 'VOCÊ' ? 'is-player' : ''}">
+            <span>${rank}. ${crown}${this.escapeHtml(name)} ${deltaHtml}</span>
+            <span style="color:#ffcc00">${pts} PTS</span>
+          </div>`;
+        })
+        .join('');
+    }
+
+    const trackNameEl = document.getElementById('champ-next-track-name');
+    if (trackNameEl) trackNameEl.textContent = `${round + 1}. ${track.name}`;
+
+    const diffLabel = (DIFFICULTIES[this.selectedDifficultyIdx] || DIFFICULTIES[1]).label;
+    const metaEl = document.getElementById('champ-stage-meta');
+    if (metaEl) metaEl.textContent = `${track.region} • ${this.selectedLaps} Voltas • ${diffLabel}`;
+
+    // Classification Grid position (Round 1 = P7, Round 2+ = Championship Standing!)
+    const gridPos = round === 0 ? sorted.length : Math.max(1, sorted.findIndex(([n]) => n === 'VOCÊ') + 1);
+    const gridEl = document.getElementById('champ-grid-pos-badge');
+    if (gridEl) {
+      gridEl.textContent = gridPos === 1 ? '🏁 LARGADA: POLE (P1)!' : `🏁 GRID: P${gridPos}/${sorted.length}`;
+      gridEl.style.borderColor = gridPos === 1 ? '#32ff7e' : '#ffcc00';
+      gridEl.style.color = gridPos === 1 ? '#32ff7e' : '#ffcc00';
+    }
+
+    // Weather forecast card for this stage
+    const fc = (this.champState.forecasts && this.champState.forecasts[round]) || 'dry';
+    const icoEl = document.getElementById('champ-forecast-ico');
+    const fTitleEl = document.getElementById('champ-forecast-title');
+    const fDescEl = document.getElementById('champ-forecast-desc');
+    const fCard = document.getElementById('champ-forecast-card');
+    if (fc === 'rain') {
+      if (icoEl) icoEl.textContent = '🌧️';
+      if (fTitleEl) fTitleEl.textContent = 'PREVISÃO: CHUVA FORTE NA PISTA';
+      if (fDescEl) fDescEl.textContent = 'Pista encharcada! Escolha PNEU CHUVA para cortar aquaplanagem.';
+      if (fCard) fCard.style.borderColor = '#38bdf8';
+    } else if (fc === 'cloudy') {
+      if (icoEl) icoEl.textContent = '⛅';
+      if (fTitleEl) fTitleEl.textContent = 'PREVISÃO: NUBLADO (RISCO DE CHUVA)';
+      if (fDescEl) fDescEl.textContent = 'Pode chover no meio da corrida — fique pronto para entrar no Box!';
+      if (fCard) fCard.style.borderColor = '#facc15';
+    } else {
+      if (icoEl) icoEl.textContent = '☀️';
+      if (fTitleEl) fTitleEl.textContent = 'PREVISÃO: SOL E PISTA SECA';
+      if (fDescEl) fDescEl.textContent = 'Tempo firme! Pneus Macio (ataque) ou Médio (equilíbrio) ideais.';
+      if (fCard) fCard.style.borderColor = '#32ff7e';
+    }
+
+    document.querySelectorAll('#champ-compound-buttons [data-compound]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.compound === (this.selectedTireCompound || 'medium'));
+    });
+
+    const startBtn = document.getElementById('btn-champ-start');
+    if (startBtn) {
+      startBtn.textContent = isFinal ? '⚡ LARGAR GRANDE FINAL (2×)!' : `🏁 LARGAR ETAPA ${round + 1}/${TRACKS.length}!`;
+    }
+
+    this.showScreen('champHub');
   }
 
   beginRace(trackIdx) {
@@ -2796,6 +2991,11 @@ class TurboApexApp {
     const extraOpts = {
       tireCompound: this.selectedTireCompound || 'medium',
       ghostData: raceType === 'timeattack' ? (this.ghosts[track.id] || null) : null,
+      gridOrder: this.mode === 'championship' && this.championshipRound > 0 ? this.getChampionshipOrder() : null,
+      forecastWeather:
+        this.mode === 'championship' && this.champState?.forecasts
+          ? this.champState.forecasts[this.championshipRound % TRACKS.length]
+          : null,
     };
     this.resultsShown = false;
     this.engine.startRace(track, car, difficulty, this.gearboxMode, this.selectedLaps, raceType, car2, extraOpts);
@@ -3591,10 +3791,67 @@ class TurboApexApp {
     const btnNext = document.getElementById('btn-res-next');
 
     if (this.mode === 'championship') {
+      const isFinalRound = this.championshipRound + 1 >= TRACKS.length;
+      const ptsMult = isFinalRound ? 2 : 1;
+
+      // Save previous ranks for ▲/▼ indicators in Championship Hub
+      const prevSorted = Object.entries(this.championshipPoints).sort((a, b) => b[1] - a[1]);
+      const prevRanks = {};
+      prevSorted.forEach(([name], i) => { prevRanks[name] = i + 1; });
+
       this.engine.finishOrder.forEach((entry, idx) => {
-        const pts = POINTS_TABLE[idx] || 0;
+        const pts = (POINTS_TABLE[idx] || 0) * ptsMult;
         this.championshipPoints[entry.name] = (this.championshipPoints[entry.name] || 0) + pts;
       });
+
+      // Championship Bonuses: Fastest Lap (+2 pts), Podium Streak (+1 pt & CR), Clean Race (+200 CR)
+      const champNotes = [];
+      if (isFinalRound) champNotes.push('⚡ FINAL 2× PTS');
+
+      const avgLapTarget = Math.max(18, (this.engine.track.trackLength / Math.max(8500, this.engine.maxPlayerSpeed * 0.84)));
+      const gotFastestLap = isFinite(p.bestLap) && p.bestLap > 5 && (pos === 1 || p.bestLap <= avgLapTarget);
+      if (gotFastestLap) {
+        this.championshipPoints['VOCÊ'] = (this.championshipPoints['VOCÊ'] || 0) + 2;
+        if (this.champState) this.champState.fastestLaps = (this.champState.fastestLaps || 0) + 1;
+        champNotes.push('⚡ VOLTA RÁPIDA +2 PTS');
+      }
+
+      if (this.champState) {
+        if (pos <= 3) {
+          this.champState.podiumStreak = (this.champState.podiumStreak || 0) + 1;
+          if (this.champState.podiumStreak >= 2) {
+            const streakCr = 150 * this.champState.podiumStreak;
+            this.championshipPoints['VOCÊ'] = (this.championshipPoints['VOCÊ'] || 0) + 1;
+            this.garage.credits += streakCr;
+            champNotes.push(`🔥 ${this.champState.podiumStreak} PÓDIOS +1 PT / +${streakCr} CR`);
+          }
+        } else {
+          this.champState.podiumStreak = 0;
+        }
+      }
+
+      if ((p.collisions || 0) === 0 && !this.engine.playerEliminated) {
+        this.garage.credits += 200;
+        champNotes.push('✨ CORRIDA LIMPA +200 CR');
+      }
+
+      if (champNotes.length) {
+        this.saveGarage();
+        rewardEl.textContent = `💰 Saldo: ${this.garage.credits} CR (${champNotes.join(' • ')})`;
+      }
+
+      // Advance & persist season progress immediately so quitting/closing never loses progress!
+      const nextRound = this.championshipRound + 1;
+      if (this.champState) {
+        this.champState.points = { ...this.championshipPoints };
+        this.champState.prevRanks = prevRanks;
+        this.champState.round = nextRound;
+        this.champState.completed = nextRound >= TRACKS.length;
+        this.saveChampionship();
+      }
+      if (!isFinalRound) {
+        this.championshipRound = nextRound;
+      }
 
       const sorted = Object.entries(this.championshipPoints).sort((a, b) => b[1] - a[1]);
       const list = document.getElementById('res-standings');
@@ -3602,13 +3859,12 @@ class TurboApexApp {
         .slice(0, 8)
         .map(
           ([name, pts], i) =>
-            `<div class="standing-row ${name === 'VOCÊ' ? 'is-player' : ''}"><span>${i + 1}. ${name}</span><span>${pts} PTS</span></div>`
+            `<div class="standing-row ${name === 'VOCÊ' ? 'is-player' : ''}"><span>${i + 1}. ${i === 0 ? '👑 ' : ''}${name}</span><span>${pts} PTS</span></div>`
         )
         .join('');
 
       standingsWrap.classList.remove('hidden');
-      const isFinalRound = this.championshipRound + 1 >= TRACKS.length;
-      btnNext.textContent = isFinalRound ? '🏆 NOVO CAMPEONATO' : `PRÓXIMA: ${TRACKS[this.championshipRound + 1].name} →`;
+      btnNext.textContent = isFinalRound ? '🏆 NOVO CAMPEONATO' : `🏆 CENTRAL: ETAPA ${nextRound + 1}/${TRACKS.length} →`;
     } else {
       standingsWrap.classList.add('hidden');
       btnNext.textContent = 'PRÓXIMA PISTA →';

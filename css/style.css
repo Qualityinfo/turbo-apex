@@ -1719,6 +1719,99 @@ kbd {
   font-size: 9.5px !important;
 }
 
+/* ===== CHAMPIONSHIP SEASON HUB ===== */
+.champ-hub-grid {
+  width: 100%;
+  max-width: 740px;
+  display: grid;
+  grid-template-columns: 1.05fr 1fr;
+  gap: 10px;
+  flex: 1;
+  min-height: 0;
+}
+
+.champ-standings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow-y: auto;
+}
+
+.champ-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: rgba(11, 18, 36, 0.88);
+  border: 1px solid #243462;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.champ-row.is-player {
+  border-color: #00e5ff;
+  background: rgba(0, 229, 255, 0.14);
+  color: #ffffff;
+}
+
+.champ-row .delta-up { color: #32ff7e; font-size: 9.5px; margin-left: 4px; }
+.champ-row .delta-down { color: #ff3b6b; font-size: 9.5px; margin-left: 4px; }
+.champ-row .delta-eq { color: #64748b; font-size: 9.5px; margin-left: 4px; }
+
+.champ-stage-meta {
+  font-size: 11px;
+  color: #94a3b8;
+  font-weight: 700;
+}
+
+.champ-forecast-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: rgba(12, 22, 46, 0.92);
+  border: 1.5px solid #38bdf8;
+}
+
+.champ-forecast-ico {
+  font-size: 24px;
+  line-height: 1;
+}
+
+.champ-forecast-card b {
+  font-size: 12px;
+  color: #f8fafc;
+  letter-spacing: 0.6px;
+}
+
+.champ-forecast-card div {
+  font-size: 10px;
+  color: #cbd5e1;
+}
+
+.champ-tire-section {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.champ-rules-mini {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin-top: auto;
+  padding-top: 6px;
+  border-top: 1px solid #23325b;
+  font-size: 9.5px;
+  color: #94a3b8;
+}
+
+.champ-rules-mini b {
+  color: #ffcc00;
+}
+
 .pcr-menu-stack {
   width: 100%;
   max-width: 740px;

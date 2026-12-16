@@ -1,6 +1,6 @@
-// TURBO APEX 16 — PWA Service Worker v23 (Aspect-Balanced 1:1 Split-Screen Resolution)
+// TURBO APEX 16 — PWA Service Worker v24 (Full Championship Season Hub, F1/GT Grid, Weather Forecast & Save)
 
-const CACHE_NAME = 'turbo-apex-16-pwa-v23';
+const CACHE_NAME = 'turbo-apex-16-pwa-v24';
 const CORE_ASSETS = [
   './',
   './index.html',
