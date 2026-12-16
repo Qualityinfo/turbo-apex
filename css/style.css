@@ -2975,3 +2975,225 @@ kbd {
 .retro-btn:active, .pcr-dock-btn:active, .career-tool-btn:active {
   transform: translateY(1px) scale(0.98);
 }
+
+/* --- Career Menu 2.0: 2-Column Layout, Briefing, Team Card, XP/League Bars & Dynamic League Themes --- */
+#screen-career {
+  --lg-accent: #f59e0b;
+  --lg-glow: rgba(245, 158, 11, 0.16);
+}
+#screen-career.league-theme-0 {
+  --lg-accent: #f59e0b;
+  --lg-glow: rgba(245, 158, 11, 0.16);
+}
+#screen-career.league-theme-1 {
+  --lg-accent: #38bdf8;
+  --lg-glow: rgba(56, 189, 248, 0.18);
+}
+#screen-career.league-theme-2 {
+  --lg-accent: #facc15;
+  --lg-glow: rgba(250, 204, 21, 0.20);
+}
+#screen-career.league-theme-legend {
+  --lg-accent: #ff3b6b;
+  --lg-glow: rgba(255, 59, 107, 0.22);
+}
+
+.career-pilot-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.career-xp-mini-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 8.5px;
+  font-weight: 800;
+  color: #94a3b8;
+}
+.career-xp-mini-bar {
+  width: 92px;
+  height: 5px;
+  border-radius: 3px;
+  background: #131d38;
+  border: 1px solid #2b3f73;
+  overflow: hidden;
+}
+.career-xp-mini-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #00e5ff, #32ff7e);
+  transition: width 0.25s ease;
+}
+.career-tool-btn.perk-pulse {
+  box-shadow: 0 0 10px rgba(50, 255, 126, 0.55);
+  border-color: #32ff7e !important;
+}
+
+.career-league-bar-wrap {
+  width: 100%;
+  max-width: 780px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.career-league-prog {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 9px;
+  font-weight: 900;
+  color: var(--lg-accent);
+}
+.career-league-prog-track {
+  flex: 1;
+  height: 6px;
+  border-radius: 4px;
+  background: rgba(12, 18, 38, 0.9);
+  border: 1px solid rgba(58, 79, 138, 0.7);
+  overflow: hidden;
+}
+.career-league-prog-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--lg-accent), #32ff7e);
+  transition: width 0.25s ease;
+}
+
+.career-main-layout {
+  width: 100%;
+  max-width: 780px;
+  display: grid;
+  grid-template-columns: 1.48fr 1fr;
+  gap: 10px;
+  flex: 1;
+  min-height: 0;
+  align-items: stretch;
+}
+.career-main-layout .career-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+.career-side-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+.career-briefing-card, .career-team-card {
+  background:
+    radial-gradient(circle at 85% 10%, var(--lg-glow), transparent 55%),
+    rgba(10, 16, 36, 0.92);
+  border: 1.5px solid var(--lg-accent);
+  border-radius: 7px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.brief-track-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 5px 8px;
+  border-radius: 4px;
+  font-size: 9.5px;
+  font-weight: 900;
+  color: #ffffff;
+  text-shadow: 0 1px 2px rgba(0,0,0,0.85);
+  border: 1px solid rgba(255,255,255,0.18);
+}
+.brief-rival-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.brief-rival-avatar {
+  width: 44px;
+  height: 44px;
+  border-radius: 6px;
+  border: 1.5px solid var(--lg-accent);
+  background: #0b1228;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.brief-rival-avatar canvas {
+  width: 38px;
+  height: 38px;
+  image-rendering: pixelated;
+}
+.brief-rival-txt {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.brief-rival-txt b {
+  font-size: 11px;
+  color: #ffffff;
+}
+.brief-rival-txt span:last-child {
+  font-size: 9px;
+  color: #cbd5e1;
+  font-style: italic;
+  line-height: 1.25;
+}
+.team-car-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.team-car-sprite {
+  width: 82px;
+  height: 34px;
+  border-radius: 4px;
+  background: rgba(6, 10, 22, 0.85);
+  border: 1px solid #2b3f73;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.team-car-sprite canvas {
+  max-width: 74px;
+  max-height: 28px;
+  image-rendering: pixelated;
+}
+.team-car-meta {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.team-cond-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 8.5px;
+  font-weight: 800;
+  color: #94a3b8;
+}
+.team-cond-bar {
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+  background: #131d38;
+  overflow: hidden;
+}
+.team-cond-fill {
+  height: 100%;
+  background: #32ff7e;
+  transition: width 0.25s ease;
+}
+.team-sponsor-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  border-top: 1px solid rgba(58, 79, 138, 0.45);
+  padding-top: 5px;
+}

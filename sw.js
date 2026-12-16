@@ -1,6 +1,6 @@
-// TURBO APEX 16 — PWA Service Worker v12 (Visual Fixes & Animations Polish)
+// TURBO APEX 16 — PWA Service Worker v13 (Career Menu 2.0)
 
-const CACHE_NAME = 'turbo-apex-16-pwa-v12';
+const CACHE_NAME = 'turbo-apex-16-pwa-v13';
 const CORE_ASSETS = [
   './',
   './index.html',

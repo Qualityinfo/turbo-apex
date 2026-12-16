@@ -274,14 +274,18 @@
         </div>
       </div>
 
-      <!-- CAREER MODE SCREEN (LIGA APEX — 6 CHAPTERS) -->
-      <div id="screen-career" class="overlay-screen">
+      <!-- CAREER MODE SCREEN (2-Column Paddock Briefing, Team Card & Dynamic League Themes) -->
+      <div id="screen-career" class="overlay-screen league-theme-0">
         <div class="garage-header">
           <div class="career-pilot-badge" id="btn-open-pilot-card" title="Editar seu Piloto">
             <div id="career-pilot-avatar" class="pilot-avatar-box"></div>
-            <div>
+            <div class="career-pilot-info">
               <span class="step-tag">CARREIRA • <span id="career-pilot-trait-tag">⚡ VELOCISTA</span></span>
-              <h2 style="font-size:15px;">👑 <span id="career-pilot-name">PILOTO</span> — <span id="career-rank-label" style="color:#ffcc00">NOVATO</span></h2>
+              <h2 style="font-size:14px;">👑 <span id="career-pilot-name">PILOTO</span> — <span id="career-rank-label" style="color:#ffcc00">NOVATO</span></h2>
+              <div class="career-xp-mini-row">
+                <div class="career-xp-mini-bar"><div id="career-xp-fill" class="career-xp-mini-fill" style="width:0%"></div></div>
+                <span id="career-xp-mini">NV.1 • 0/250 XP</span>
+              </div>
             </div>
           </div>
           <div class="career-top-pills">
@@ -306,31 +310,62 @@
           <button id="btn-edit-pilot" class="career-tool-btn tool-cyan">✏️ PILOTO</button>
         </div>
 
-        <!-- 3 Progressive League Tabs (6 Chapters per League = 18 Chapters Total!) -->
-        <div id="career-league-tabs" class="career-league-tabs">
-          <button class="gsec-tab active" data-league="0">🥉 LIGA DE RUA (1–6)</button>
-          <button class="gsec-tab" data-league="1">🥈 LIGA PRO (7–12)</button>
-          <button class="gsec-tab" data-league="2">🥇 LIGA APEX (13–18)</button>
-        </div>
-
-        <div id="career-grid" class="card-grid cols-3 career-grid"></div>
-
-        <div id="career-boss-bar" class="career-boss-bar">
-          <div class="career-boss-info">
-            <span class="p1-tag" style="background:#ffcc00;color:#111;">RIVAL CHEFE</span>
-            <b id="career-rival-name">KAI "DRIFTER"</b>
-            <span id="career-rival-quote" style="color:#cbd5e1;font-style:italic;">"Mostre que você sabe segurar o volante!"</span>
+        <!-- 3 Progressive League Tabs + League Completion Progress Bar -->
+        <div class="career-league-bar-wrap">
+          <div id="career-league-tabs" class="career-league-tabs">
+            <button class="gsec-tab active" data-league="0">🥉 LIGA DE RUA (1–6)</button>
+            <button class="gsec-tab" data-league="1">🥈 LIGA PRO (7–12)</button>
+            <button class="gsec-tab" data-league="2">🥇 LIGA APEX (13–18)</button>
           </div>
-          <div class="career-extras-row">
-            <span id="career-flash-chip" class="career-extra-chip flash-chip">⚡ DESAFIO: 0 colisões (+300 CR)</span>
-            <span id="career-nemesis-chip" class="career-extra-chip nemesis-chip hidden">🔥 NÊMESIS: —</span>
+          <div class="career-league-prog">
+            <div class="career-league-prog-track"><div id="career-league-prog-fill" class="career-league-prog-fill" style="width:0%"></div></div>
+            <span id="career-league-prog-txt">0/6 CAPÍTULOS • 0/18 ★</span>
           </div>
         </div>
 
-        <div class="career-sponsor-strip" id="career-sponsor-strip">
-          <span class="pcr-mini-label">🤝 PATROCINADOR FIXO:</span>
-          <div id="career-sponsor-summary" class="career-sponsor-summary"></div>
-          <button id="btn-open-sponsors" class="diff-btn pcr-sm" style="border-color:#facc15;color:#facc15;">📜 VER CONTRATOS</button>
+        <!-- Main 2-Column Paddock Layout: Chapters Grid (Left) + Briefing & Team Card (Right) -->
+        <div class="career-main-layout">
+          <div id="career-grid" class="card-grid cols-2 career-grid"></div>
+
+          <div class="career-side-panel">
+            <!-- Chapter Visual Briefing Card -->
+            <div id="career-boss-bar" class="career-briefing-card">
+              <div id="career-brief-track-banner" class="brief-track-banner">
+                <span id="career-brief-track-name">SUNSET COAST</span>
+                <span id="career-brief-track-meta">3 VOLTAS • MÉDIO</span>
+              </div>
+              <div class="brief-rival-row">
+                <div id="career-rival-avatar" class="brief-rival-avatar"></div>
+                <div class="brief-rival-txt">
+                  <span class="p1-tag" style="background:#ffcc00;color:#111;font-size:8px;">RIVAL CHEFE</span>
+                  <b id="career-rival-name">KAI "DRIFTER"</b>
+                  <span id="career-rival-quote">"Mostre que você sabe segurar o volante!"</span>
+                </div>
+              </div>
+              <div class="career-extras-row">
+                <span id="career-flash-chip" class="career-extra-chip flash-chip">⚡ DESAFIO: 0 colisões (+300 CR)</span>
+                <span id="career-nemesis-chip" class="career-extra-chip nemesis-chip hidden">🔥 NÊMESIS: —</span>
+              </div>
+            </div>
+
+            <!-- Team Card: Fixed Car Preview + Condition Bar + Fixed Sponsor -->
+            <div class="career-team-card" id="career-sponsor-strip">
+              <div class="team-car-row">
+                <div id="career-car-sprite" class="team-car-sprite"></div>
+                <div class="team-car-meta">
+                  <span id="career-car-chip" class="car-speed-badge">BLAZE GT • 285 KM/H</span>
+                  <div class="team-cond-row">
+                    <span>CONDIÇÃO:</span>
+                    <div class="team-cond-bar"><div id="career-cond-fill" class="team-cond-fill" style="width:100%"></div></div>
+                  </div>
+                </div>
+              </div>
+              <div class="team-sponsor-row">
+                <div id="career-sponsor-summary" class="career-sponsor-summary"></div>
+                <button id="btn-open-sponsors" class="diff-btn pcr-sm" style="border-color:#facc15;color:#facc15;flex-shrink:0;">📜 CONTRATO</button>
+              </div>
+            </div>
+          </div>
         </div>
 
         <div class="screen-footer">
@@ -344,7 +379,6 @@
             </div>
           </div>
           <div style="display:flex;gap:8px;align-items:center;">
-            <span id="career-car-chip" class="car-speed-badge">BLAZE GT • 285 KM/H</span>
             <button id="btn-career-garage" class="retro-btn secondary">🔧 GARAGEM</button>
             <button id="btn-career-start" class="retro-btn primary">👑 CORRER CAPÍTULO!</button>
           </div>

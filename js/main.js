@@ -1874,12 +1874,27 @@ class TurboApexApp {
     if (starsEl) starsEl.textContent = String(totalStars);
     if (rankEl) rankEl.textContent = isLegend ? '🔥 MODO LENDA (2× CR)' : this.getCareerRankLabel();
 
-    // Update Perks Level Chip & Legend Mode Toggle
+    // Apply dynamic League / Legend visual theme to the Career Screen!
+    const careerScreenEl = document.getElementById('screen-career');
+    if (careerScreenEl) {
+      careerScreenEl.classList.remove('league-theme-0', 'league-theme-1', 'league-theme-2', 'league-theme-legend');
+      careerScreenEl.classList.add(isLegend ? 'league-theme-legend' : `league-theme-${this.selectedLeagueIdx || 0}`);
+    }
+
+    // Update Perks Level Chip, Mini XP Bar & Legend Mode Toggle
+    const lv = this.career.level || 1;
+    const xp = this.career.xp || 0;
+    const xpNeed = lv * 250;
+    const sp = this.career.skillPoints || 0;
     const lvChip = document.getElementById('career-lv-chip');
     if (lvChip) {
-      const sp = this.career.skillPoints || 0;
-      lvChip.textContent = sp > 0 ? `NV.${this.career.level || 1} (+${sp}!)` : `NV.${this.career.level || 1}`;
+      lvChip.textContent = sp > 0 ? `NV.${lv} (+${sp}!)` : `NV.${lv}`;
     }
+    document.getElementById('btn-open-perks')?.classList.toggle('perk-pulse', sp > 0);
+    const xpFillEl = document.getElementById('career-xp-fill');
+    const xpMiniEl = document.getElementById('career-xp-mini');
+    if (xpFillEl) xpFillEl.style.width = `${Math.min(100, Math.round((xp / xpNeed) * 100))}%`;
+    if (xpMiniEl) xpMiniEl.textContent = `NV.${lv} • ${xp}/${xpNeed} XP`;
     const legBtn = document.getElementById('btn-career-legend');
     if (legBtn) {
       legBtn.classList.toggle('hidden', !this.career.legendUnlocked);
@@ -1932,6 +1947,19 @@ class TurboApexApp {
     });
 
     const curLeague = CAREER_LEAGUES[this.selectedLeagueIdx] || CAREER_LEAGUES[0];
+    // Update League Progress Bar (completed chapters / 6 and stars / 18)
+    let lgCompleted = 0;
+    let lgStars = 0;
+    for (let idx = curLeague.startIdx; idx <= curLeague.endIdx && idx < CAREER_EVENTS.length; idx++) {
+      const s = activeStarsMap[CAREER_EVENTS[idx].id] || 0;
+      if (s > 0) lgCompleted++;
+      lgStars += s;
+    }
+    const lgFillEl = document.getElementById('career-league-prog-fill');
+    const lgTxtEl = document.getElementById('career-league-prog-txt');
+    if (lgFillEl) lgFillEl.style.width = `${Math.round((lgCompleted / 6) * 100)}%`;
+    if (lgTxtEl) lgTxtEl.textContent = `${lgCompleted}/6 CAPÍTULOS • ${lgStars}/18 ★`;
+
     const grid = document.getElementById('career-grid');
     if (grid) {
       grid.innerHTML = '';
@@ -1991,10 +2019,35 @@ class TurboApexApp {
     }
 
     const activeEv = CAREER_EVENTS[this.selectedCareerIdx] || CAREER_EVENTS[0];
+    const activeTr = this.getCareerTrack(activeEv);
+    const activeDiff = DIFFICULTIES[activeDiffIdx] || DIFFICULTIES[1];
     const rivalNameEl = document.getElementById('career-rival-name');
     const rivalQuoteEl = document.getElementById('career-rival-quote');
     if (rivalNameEl) rivalNameEl.textContent = activeEv.rivalName;
     if (rivalQuoteEl) rivalQuoteEl.textContent = `"${activeEv.rivalQuote}"`;
+
+    // Populate Chapter Visual Briefing Banner + 16-Bit Rival Avatar!
+    const briefBanner = document.getElementById('career-brief-track-banner');
+    const briefTrackName = document.getElementById('career-brief-track-name');
+    const briefTrackMeta = document.getElementById('career-brief-track-meta');
+    if (briefBanner && activeTr) {
+      briefBanner.style.background = `linear-gradient(90deg, ${activeTr.skyTop} 0%, ${activeTr.skyBot} 55%, ${activeTr.roadDark} 100%)`;
+    }
+    if (briefTrackName && activeTr) briefTrackName.textContent = `${activeEv.eventBadge || '🏁'} ${activeTr.name}`;
+    if (briefTrackMeta) briefTrackMeta.textContent = `${activeEv.laps}V • ${activeDiff.label}`;
+    const rivalAvEl = document.getElementById('career-rival-avatar');
+    if (rivalAvEl) {
+      rivalAvEl.innerHTML = '';
+      rivalAvEl.appendChild(createDriverPortrait(activeEv.rivalAvatar || { style: 'helmet', suitColor: '#ef4444', visorColor: '#facc15' }));
+    }
+
+    // Populate Team Card Fixed Car Side-Sprite + Visual Condition Bar!
+    const carSprBox = document.getElementById('career-car-sprite');
+    if (carSprBox) {
+      const cfgCareerCar = this.getConfiguredCar(rawCar);
+      carSprBox.innerHTML = '';
+      carSprBox.appendChild(createSideCarSprite(cfgCareerCar.palette));
+    }
 
     // Update Flash Challenge chip, Nemesis chip, Car Condition repair button & Paddock Inbox badge
     const flash = this.getFlashChallenge(activeEv);
@@ -2012,13 +2065,18 @@ class TurboApexApp {
       }
     }
     const cond = Math.round(this.career.carCondition ?? 100);
+    const condCol = cond >= 80 ? '#32ff7e' : cond >= 55 ? '#facc15' : '#ff3b6b';
+    const condFill = document.getElementById('career-cond-fill');
+    if (condFill) {
+      condFill.style.width = `${cond}%`;
+      condFill.style.background = condCol;
+    }
     const repBtn = document.getElementById('btn-repair-car');
     if (repBtn) {
       const repairCost = cond >= 100 ? 0 : Math.max(40, Math.round((100 - cond) * 4));
       repBtn.textContent = cond >= 100 ? '🛠️ 100%' : `🛠️ ${cond}% (${repairCost} CR)`;
-      const col = cond >= 80 ? '#32ff7e' : cond >= 55 ? '#facc15' : '#ff3b6b';
-      repBtn.style.borderColor = col;
-      repBtn.style.color = col;
+      repBtn.style.borderColor = condCol;
+      repBtn.style.color = condCol;
     }
     const unread = (this.career.inbox || []).filter((m) => m.unread).length;
     const badgeEl = document.getElementById('inbox-unread-badge');
