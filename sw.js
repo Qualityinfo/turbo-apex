@@ -1,6 +1,6 @@
-// TURBO APEX 16 — PWA Service Worker v34 (Expressive High-Angle Drift Animation, Twin Smoke & Glowing Trails)
+// TURBO APEX 16 — PWA Service Worker v35 (Fluid Spring-Damper Suspension, AI Chassis Roll & Smooth Animations)
 
-const CACHE_NAME = 'turbo-apex-16-pwa-v34';
+const CACHE_NAME = 'turbo-apex-16-pwa-v35';
 const CORE_ASSETS = [
   './',
   './index.html',

@@ -475,6 +475,19 @@ export class GameRenderer {
           ctx.globalAlpha = 0.46 + Math.sin(this.now * 0.008) * 0.08;
           this.drawClippedSprite(ctx, img, spriteX - destW / 2, sy - destH, destW, destH, seg.clip);
           ctx.restore();
+        } else if (destW > 28 && destW < 380 && sy < seg.clip - 2 && !this.isMobile) {
+          // Organic chassis body-roll & road micro-suspension on nearby rival cars!
+          const aiTilt = (car.steer || 0) * 0.045 + (car.drifting ? Math.sign(car.steer || 1) * 0.04 : 0);
+          const aiBounce = Math.sin(this.now * 0.032 + (car.id || 0) * 2.1) * Math.min(1.6, destH * 0.018);
+          if (Math.abs(aiTilt) > 0.006 && sy - destH > -20) {
+            ctx.save();
+            ctx.translate(Math.round(spriteX), Math.round(sy - destH * 0.5 + aiBounce));
+            ctx.rotate(aiTilt);
+            ctx.drawImage(img, Math.round(-destW / 2), Math.round(-destH / 2), Math.round(destW), Math.round(destH));
+            ctx.restore();
+          } else {
+            this.drawClippedSprite(ctx, img, spriteX - destW / 2, sy - destH + aiBounce, destW, destH, seg.clip);
+          }
         } else {
           this.drawClippedSprite(ctx, img, spriteX - destW / 2, sy - destH, destW, destH, seg.clip);
         }
@@ -1410,10 +1423,11 @@ export class GameRenderer {
     const jackLiftPx = Math.round((p.pitJackLift || 0) * 10);
     const w = 138;
     const h = 86;
-    // Dynamic chase-camera lateral glide + tail swing during drift + suspension dip under cornering G-force
+    // Dynamic chase-camera lateral glide + tail swing during drift + spring-damper vertical suspension!
     const driftAng = p.driftAngle || 0;
+    const suspSpring = Number.isFinite(p.suspY) ? p.suspY : 0;
     const lateralGlide = Math.round(roll * 11 + driftAng * 14);
-    const suspDip = Math.min(4.2, Math.abs(roll) * 2.2 + Math.abs(driftAng) * 1.4) + pitch * 2.0 - jackLiftPx;
+    const suspDip = Math.min(4.6, Math.abs(roll) * 2.0 + Math.abs(driftAng) * 1.3) + suspSpring * 0.65 - jackLiftPx;
     const cx = Math.round(CANVAS_WIDTH / 2 + lateralGlide);
     const cy = Math.round(CANVAS_HEIGHT - h / 2 - 10 + bounce + suspDip);
 
@@ -1513,8 +1527,9 @@ export class GameRenderer {
       ctx.rotate(tiltAngle);
     }
     const driftStretchX = p.drifting ? 1 + Math.abs(p.driftAngle || 0) * 0.045 : 1;
-    const squatScaleY = 1 - pitch * 0.025 + (p.shiftCutTimer > 0 ? 0.018 : 0) - impSquash;
-    const squatScaleX = (1 + pitch * 0.018 + impSquash * 1.15) * driftStretchX;
+    const suspCompY = clampCoord(suspSpring * 0.008, -0.032, 0.032);
+    const squatScaleY = 1 - pitch * 0.025 - suspCompY + (p.shiftCutTimer > 0 ? 0.018 : 0) - impSquash;
+    const squatScaleX = (1 + pitch * 0.018 + suspCompY * 0.65 + impSquash * 1.15) * driftStretchX;
     ctx.scale(squatScaleX, squatScaleY);
     ctx.drawImage(sprite, -w / 2, -h / 2, w, h);
 

@@ -1461,18 +1461,29 @@ export class RaceEngine {
     const maxRightX = pitSeg.pitPhase ? 2.25 : 2.0;
     p.x = clamp(p.x, -2.0, maxRightX);
 
-    // Smooth cornering body roll & dynamic chase camera (horizon bank + speed/boost FOV)
+    // Smooth frame-rate-independent body roll, spring-damper suspension & dynamic chase camera!
+    const smooth = (rate) => 1 - Math.exp(-rate * dt);
     const oilSway = p.oilSlipTimer > 0 ? p.oilSlipDir * Math.sin(p.oilSlipTimer * 18) * 0.42 : 0;
-    const cornerLoad = clamp(p.steer * 0.65 + (p.driftAngle || 0) * 0.6 + playerSeg.curve * 0.08 * speedRatio + oilSway, -1.2, 1.2);
-    p.turnRoll += (cornerLoad - p.turnRoll) * Math.min(1, dt * 11);
+    const cornerLoad = clamp(p.steer * 0.65 + (p.driftAngle || 0) * 0.62 + playerSeg.curve * 0.085 * speedRatio + oilSway, -1.25, 1.25);
+    p.turnRoll += (cornerLoad - p.turnRoll) * smooth(11.5);
 
-    // Subtle camera horizon tilt into curves (max ~2.4 degrees) + smooth dynamic FOV
-    const targetCamRoll = clamp(-(p.turnRoll * 0.020 + playerSeg.curve * 0.004 * speedRatio), -0.042, 0.042);
-    p.camRoll += (targetCamRoll - p.camRoll) * Math.min(1, dt * 6.5);
+    // Real spring-damper vertical chassis suspension reacting to hills (crestLoad), curbs, braking dive & boost squat!
+    const hillDelta = clamp(((playerSeg.p2.world.y || 0) - (playerSeg.p1.world.y || 0)) / 90, -1.5, 1.5);
+    const curbBump = p.onCurb && speedRatio > 0.2 ? Math.sin(this.now * 0.095) * 1.65 * speedRatio : 0;
+    const targetSuspY = clamp(hillDelta * 2.2 + (p.accelPitch || 0) * 1.9 + curbBump, -5.5, 5.5);
+    p.suspY = Number.isFinite(p.suspY) ? p.suspY : 0;
+    p.suspVelY = Number.isFinite(p.suspVelY) ? p.suspVelY : 0;
+    const suspForce = (targetSuspY - p.suspY) * 85 - p.suspVelY * 13.5;
+    p.suspVelY = clamp(p.suspVelY + suspForce * dt, -30, 30);
+    p.suspY = clamp(p.suspY + p.suspVelY * dt, -6, 6);
 
-    const speedFov = 1.03 - clamp(speedRatio, 0, 1.1) * 0.08;
-    const targetFov = p.nitroTimer > 0 ? 0.86 : p.driftBoostTimer > 0 ? 0.92 : speedFov;
-    p.camFovMult += (targetFov - p.camFovMult) * Math.min(1, dt * 5.5);
+    // Subtle camera horizon tilt into curves (max ~2.5 degrees) + silky dynamic FOV
+    const targetCamRoll = clamp(-(p.turnRoll * 0.022 + playerSeg.curve * 0.0042 * speedRatio), -0.044, 0.044);
+    p.camRoll += (targetCamRoll - p.camRoll) * smooth(7.0);
+
+    const speedFov = 1.03 - clamp(speedRatio, 0, 1.15) * 0.085;
+    const targetFov = p.nitroTimer > 0 ? 0.85 : p.driftBoostTimer > 0 ? 0.91 : p.slingshotTimer > 0 ? 0.93 : speedFov;
+    p.camFovMult += (targetFov - p.camFovMult) * smooth(6.0);
 
     // Visual steer state (-2..2)
     if (p.drifting) {
