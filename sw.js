@@ -1,6 +1,6 @@
-// TURBO APEX 16 — PWA Service Worker v29 (Mobile True 16:9 Resolution, dvh & Safe-Area Fix)
+// TURBO APEX 16 — PWA Service Worker v30 (9 New World League Chapters 19-27 + Skyline Circuit)
 
-const CACHE_NAME = 'turbo-apex-16-pwa-v29';
+const CACHE_NAME = 'turbo-apex-16-pwa-v30';
 const CORE_ASSETS = [
   './',
   './index.html',

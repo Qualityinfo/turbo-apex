@@ -64,6 +64,20 @@ export function buildTrack(trackConfig) {
   if (trackConfig.exclusiveDrag) {
     // Pure 1/4-mile straight drag strip (450 total segments = ~11-14s full-throttle run!)
     addStraight(400);
+  } else if (trackConfig.id === 'skyline') {
+    // Exclusive World League Finale: ultra-fast flowing skyline circuit with dramatic elevation drops
+    addStraight(45);
+    addCurve(60, 2.8, 22);
+    addSCurve(50, -3.6, -12);
+    addStraight(65);
+    addHill(55, 34);
+    addCurve(70, 4.2, -26);
+    addSCurve(55, 3.8, 14);
+    addStraight(60);
+    addCurve(65, -4.4, 18);
+    addHill(50, -28);
+    addCurve(60, 3.0, 0);
+    addStraight(50);
   } else if (trackConfig.id === 'coast') {
     addCurve(60, 2.2, 12);
     addStraight(30);

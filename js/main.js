@@ -80,7 +80,7 @@ class TurboApexApp {
     this.garage = this.loadGarage();
     this.career = this.loadCareer();
     this.selectedCareerIdx = Math.min(this.career.unlockedChapter, CAREER_EVENTS.length - 1);
-    this.selectedLeagueIdx = Math.floor(this.selectedCareerIdx / 6);
+    this.selectedLeagueIdx = this.getLeagueIdxForChapter(this.selectedCareerIdx);
     this.activeCareerEvent = null;
     this.garageReturnScreen = 'title';
     this.garageCarIdx = 0;
@@ -1237,7 +1237,7 @@ class TurboApexApp {
       if (this.mode === 'career') {
         if (this.selectedCareerIdx + 1 <= this.career.unlockedChapter && this.selectedCareerIdx + 1 < CAREER_EVENTS.length) {
           this.selectedCareerIdx++;
-          this.selectedLeagueIdx = Math.floor(this.selectedCareerIdx / 6);
+          this.selectedLeagueIdx = this.getLeagueIdxForChapter(this.selectedCareerIdx);
         }
         this.openCareerScreen();
         return;
@@ -1989,7 +1989,15 @@ class TurboApexApp {
     document.getElementById('screen-perks')?.classList.add('active');
   }
 
+  getLeagueIdxForChapter(chapterIdx) {
+    const found = CAREER_LEAGUES.findIndex((lg) => chapterIdx >= lg.startIdx && chapterIdx <= lg.endIdx);
+    return found >= 0 ? found : 0;
+  }
+
   getCareerTrack(ev) {
+    if (typeof ev.useDragTrackIdx === 'number' && DRAG_TRACKS[ev.useDragTrackIdx]) {
+      return DRAG_TRACKS[ev.useDragTrackIdx];
+    }
     if (ev.exclusiveTrackId && CAREER_EXCLUSIVE_TRACKS[ev.exclusiveTrackId]) {
       return CAREER_EXCLUSIVE_TRACKS[ev.exclusiveTrackId];
     }
@@ -2011,7 +2019,7 @@ class TurboApexApp {
     // Apply dynamic League / Legend visual theme to the Career Screen!
     const careerScreenEl = document.getElementById('screen-career');
     if (careerScreenEl) {
-      careerScreenEl.classList.remove('league-theme-0', 'league-theme-1', 'league-theme-2', 'league-theme-legend');
+      careerScreenEl.classList.remove('league-theme-0', 'league-theme-1', 'league-theme-2', 'league-theme-3', 'league-theme-legend');
       careerScreenEl.classList.add(isLegend ? 'league-theme-legend' : `league-theme-${this.selectedLeagueIdx || 0}`);
     }
 
@@ -2188,8 +2196,12 @@ class TurboApexApp {
     // Update Flash Challenge chip, Nemesis chip, Car Condition repair button & Paddock Inbox badge
     const flash = this.getFlashChallenge(activeEv);
     const flashEl = document.getElementById('career-flash-chip');
-    if (flashEl && flash) {
-      flashEl.textContent = `⚡ DESAFIO: ${flash.desc} (+${flash.bonusCr} CR / +${flash.bonusXp} XP)`;
+    if (flashEl) {
+      if (activeEv.challengeText) {
+        flashEl.textContent = `${activeEv.challengeText}${activeEv.challengeBonusCr ? ` (+${activeEv.challengeBonusCr} CR)` : ''}`;
+      } else if (flash) {
+        flashEl.textContent = `⚡ DESAFIO: ${flash.desc} (+${flash.bonusCr} CR / +${flash.bonusXp} XP)`;
+      }
     }
     const nemEl = document.getElementById('career-nemesis-chip');
     if (nemEl) {
@@ -2963,6 +2975,8 @@ class TurboApexApp {
         ? 'elimination'
         : ev.eventType === 'drift'
         ? 'drift'
+        : ev.eventType === 'drag'
+        ? 'drag'
         : ev.eventType === 'duel'
         ? 'duel'
         : 'career';
@@ -3757,11 +3771,12 @@ class TurboApexApp {
         }
       }
 
-      // 3. Flash Challenge Bonus
+      // 3. Flash Challenge Bonus + Chapter World Challenge Bonus
       const flash = this.getFlashChallenge(ev);
       const flashMet = !!(flash && flash.check(tel, pos));
-      const flashCr = flashMet ? flash.bonusCr : 0;
-      const flashXp = flashMet ? flash.bonusXp : 0;
+      const worldChallengeMet = !!(ev.challengeCheck && ev.challengeCheck(tel, pos));
+      const flashCr = (flashMet ? flash.bonusCr : 0) + (worldChallengeMet ? (ev.challengeBonusCr || 0) : 0);
+      const flashXp = (flashMet ? flash.bonusXp : 0) + (worldChallengeMet ? 120 : 0);
 
       // 3B. Advance Career Daily Missions!
       const dailyDoneNow = this.advanceDailyMissionsAfterRace(tel, pos, stars);
