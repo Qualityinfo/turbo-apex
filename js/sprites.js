@@ -143,19 +143,20 @@ export function createCarSprite(palette, steer = 0, options = {}) {
     }
   }
 
-  // Exhaust layout per car style + nitro flame anchors
+  // Exhaust layout per car style + custom exhaust tip color + nitro flame anchors
   const exhaustPoints = [];
+  const tipCol = palette.exhaustTipColor || '#94a3b8';
   if (style === 'exotic_wedge') {
     // Center quad exhausts (4 tips in the middle)
     for (const ox of [-9, -4, 1, 6]) {
-      rect(ctx, centerX + ox, 29, 3, 3, '#94a3b8');
+      rect(ctx, centerX + ox, 29, 3, 3, tipCol);
       rect(ctx, centerX + ox + 1, 30, 1, 2, '#0a0c12');
     }
     exhaustPoints.push(centerX - 7, centerX + 4);
   } else if (style === 'jdm_coupe' || style === 'skyline_r34') {
-    // Classic JDM / Skyline R34 titanium cannon exhaust (blue-burnt tip) on right + Nismo diffuser fins!
+    // Classic JDM / Skyline R34 titanium cannon exhaust on right + Nismo diffuser fins!
     const exR = rearX + rearW - 13;
-    rect(ctx, exR, 29, 7, 4, style === 'skyline_r34' ? '#38bdf8' : '#cbd5e1');
+    rect(ctx, exR, 29, 7, 4, palette.exhaustTipColor || (style === 'skyline_r34' ? '#38bdf8' : '#cbd5e1'));
     rect(ctx, exR + 1, 30, 5, 2, '#0a0c12');
     rect(ctx, rearX + 8, 30, 3, 3, '#ef4444'); // JDM red tow hook
     if (style === 'skyline_r34') {
@@ -169,8 +170,8 @@ export function createCarSprite(palette, steer = 0, options = {}) {
     // High-mounted top-exit prototype exhausts
     const exL = centerX - 10;
     const exR = centerX + 5;
-    rect(ctx, exL, 19, 5, 3, '#94a3b8');
-    rect(ctx, exR, 19, 5, 3, '#94a3b8');
+    rect(ctx, exL, 19, 5, 3, tipCol);
+    rect(ctx, exR, 19, 5, 3, tipCol);
     rect(ctx, exL + 1, 20, 3, 1, '#0a0c12');
     rect(ctx, exR + 1, 20, 3, 1, '#0a0c12');
     exhaustPoints.push(exL, exR);
@@ -178,8 +179,8 @@ export function createCarSprite(palette, steer = 0, options = {}) {
     // Dual exhaust pipes (muscle_gt, rally_hatch, cyber_drift)
     const exL = rearX + 6;
     const exR = rearX + rearW - 11;
-    rect(ctx, exL, 30, 5, 3, '#94a3b8');
-    rect(ctx, exR, 30, 5, 3, '#94a3b8');
+    rect(ctx, exL, 30, 5, 3, tipCol);
+    rect(ctx, exR, 30, 5, 3, tipCol);
     rect(ctx, exL + 1, 31, 3, 2, '#0a0c12');
     rect(ctx, exR + 1, 31, 3, 2, '#0a0c12');
     exhaustPoints.push(exL, exR);
@@ -214,16 +215,18 @@ export function createCarSprite(palette, steer = 0, options = {}) {
     rect(ctx, rearX + 3, bodyTop, rearW - 6, 2, palette.bodyLight);
   }
 
-  // Racing stripe(s) per style
-  if (style === 'muscle_gt') {
-    // Twin classic Shelby/Muscle stripes
-    rect(ctx, centerX - 6, cabTop + 1, 4, 18, palette.stripe);
-    rect(ctx, centerX + 2, cabTop + 1, 4, 18, palette.stripe);
-  } else if (style === 'hyper_lmp') {
-    // Center spine stripe
-    rect(ctx, centerX - 2, cabTop, 4, 17, palette.stripe);
-  } else {
-    rect(ctx, centerX - 3, cabTop + 1, 6, 16, palette.stripe);
+  // Racing stripe(s) per style + custom livery override
+  if (palette.livery !== 'clean_none') {
+    if (style === 'muscle_gt' || palette.livery === 'racing_twin') {
+      // Twin classic Shelby/Muscle racing stripes
+      rect(ctx, centerX - 6, cabTop + 1, 4, 18, palette.stripe);
+      rect(ctx, centerX + 2, cabTop + 1, 4, 18, palette.stripe);
+    } else if (style === 'hyper_lmp') {
+      // Center spine stripe
+      rect(ctx, centerX - 2, cabTop, 4, 17, palette.stripe);
+    } else {
+      rect(ctx, centerX - 3, cabTop + 1, 6, 16, palette.stripe);
+    }
   }
 
   // Cabin & rear window (distinct roof silhouettes!)
@@ -292,6 +295,18 @@ export function createCarSprite(palette, steer = 0, options = {}) {
     rect(ctx, rearX - 4, 6, rearW + 8, 3, palette.spoiler);
     rect(ctx, rearX - 4, 5, 3, 5, palette.bodyLight);
     rect(ctx, rearX + rearW + 1, 5, 3, 5, palette.bodyLight);
+  } else if (spStyle === 'f1_carbon') {
+    // Wide twin-deck carbon F1/Time-Attack rear wing with colored endplates
+    rect(ctx, rearX + 6, 6, 2, 12, '#0f172a');
+    rect(ctx, rearX + rearW - 8, 6, 2, 12, '#0f172a');
+    rect(ctx, rearX - 6, 5, rearW + 12, 3, '#111827');
+    rect(ctx, rearX - 4, 9, rearW + 8, 2, '#1e293b');
+    rect(ctx, rearX - 6, 4, 3, 7, palette.stripe);
+    rect(ctx, rearX + rearW + 3, 4, 3, 7, palette.stripe);
+  } else if (spStyle === 'ducktail') {
+    // Clean low integrated ducktail lip
+    rect(ctx, rearX + 1, bodyTop - 2, rearW - 2, 3, palette.spoiler);
+    rect(ctx, rearX + 2, bodyTop - 2, rearW - 4, 1, palette.bodyLight);
   } else if (spStyle === 'street_white') {
     rect(ctx, rearX + 5, 13, 3, 5, '#151822');
     rect(ctx, rearX + rearW - 8, 13, 3, 5, '#151822');
@@ -450,9 +465,9 @@ export function createSideCarSprite(palette) {
   // Ground shadow under car
   rect(ctx, 8, 40, 112, 5, 'rgba(0, 0, 0, 0.55)');
 
-  // Exhaust tip (rear left)
+  // Exhaust tip (rear left) with custom tip finish
   if (style !== 'hyper_lmp') {
-    rect(ctx, 6, 33, 7, 4, '#94a3b8');
+    rect(ctx, 6, 33, 7, 4, palette.exhaustTipColor || '#94a3b8');
     rect(ctx, 6, 34, 4, 2, '#1e293b');
   }
 
@@ -461,6 +476,14 @@ export function createSideCarSprite(palette) {
     rect(ctx, 13, 9, 3, 14, '#111827');
     rect(ctx, 4, 7, 17, 4, palette.spoiler);
     rect(ctx, 5, 7, 15, 1, palette.bodyLight);
+  } else if (spStyle === 'f1_carbon') {
+    rect(ctx, 13, 6, 3, 16, '#0f172a');
+    rect(ctx, 2, 5, 19, 3, '#111827');
+    rect(ctx, 5, 9, 14, 2, '#1e293b');
+    rect(ctx, 2, 5, 4, 6, palette.stripe);
+  } else if (spStyle === 'ducktail') {
+    rect(ctx, 10, 17, 9, 4, palette.spoiler);
+    rect(ctx, 11, 17, 7, 1, palette.bodyLight);
   } else if (spStyle === 'street_white') {
     rect(ctx, 12, 13, 4, 8, '#151822');
     rect(ctx, 6, 10, 14, 4, '#f8fafc');
@@ -736,13 +759,19 @@ export function createSideCarSprite(palette) {
     rect(ctx, 44, 25, 10, 4, '#0f172a');
   }
 
+  // Custom Headlight tint accent on side profile (right front)
+  if (palette.headlightColor) {
+    rect(ctx, 110, 24, 7, 4, palette.headlightColor);
+    rect(ctx, 113, 25, 4, 2, '#ffffff');
+  }
+
   // Wheel arches (dark cutouts)
   rect(ctx, rearWheelX - 11, 27, 22, 12, '#090c14');
   rect(ctx, frontWheelX - 11, 27, 22, 12, '#090c14');
 
-  // Wheels + Custom Alloy Rims + Brake Calipers (rear & front)
+  // Wheels + Custom Alloy Rims + Custom Brake Calipers (rear & front)
   const sideRim = palette.wheelRim && palette.wheelRim !== '#242938' ? palette.wheelRim : '#cbd5e1';
-  const caliperCol = style === 'hyper_lmp' ? '#facc15' : style === 'cyber_drift' ? '#00e5ff' : '#ef4444';
+  const caliperCol = palette.caliperColor || (style === 'hyper_lmp' ? '#facc15' : style === 'cyber_drift' ? '#00e5ff' : '#ef4444');
   for (const wx of [rearWheelX, frontWheelX]) {
     // Tire
     rect(ctx, wx - 9, 29, 18, 14, '#11131a');

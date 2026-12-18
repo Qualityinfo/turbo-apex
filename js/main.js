@@ -352,7 +352,23 @@ class TurboApexApp {
   getCarVisuals(carId) {
     if (!this.garage.visuals) this.garage.visuals = {};
     if (!this.garage.visuals[carId]) {
-      this.garage.visuals[carId] = { neon: 'none', wheels: 'stock', spoiler: 'stock', tint: 'stock', nitroFlame: 'cyan' };
+      this.garage.visuals[carId] = {
+        neon: 'none',
+        wheels: 'stock',
+        spoiler: 'stock',
+        tint: 'stock',
+        nitroFlame: 'cyan',
+        livery: 'stock',
+        headlights: 'stock',
+        calipers: 'red',
+        exhaustTip: 'stock',
+      };
+    } else {
+      const v = this.garage.visuals[carId];
+      if (!v.livery) v.livery = 'stock';
+      if (!v.headlights) v.headlights = 'stock';
+      if (!v.calipers) v.calipers = 'red';
+      if (!v.exhaustTip) v.exhaustTip = 'stock';
     }
     return this.garage.visuals[carId];
   }

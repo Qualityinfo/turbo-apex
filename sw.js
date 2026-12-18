@@ -1,6 +1,6 @@
-// TURBO APEX 16 — PWA Service Worker v31 (Added Legendary SKYLINE GT-R R34 — 354 km/h)
+// TURBO APEX 16 — PWA Service Worker v32 (Expanded Car Visual Customizations: Livery, Headlights, Calipers, Exhausts, Wings & Wheels)
 
-const CACHE_NAME = 'turbo-apex-16-pwa-v31';
+const CACHE_NAME = 'turbo-apex-16-pwa-v32';
 const CORE_ASSETS = [
   './',
   './index.html',

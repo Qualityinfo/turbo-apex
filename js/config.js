@@ -206,6 +206,8 @@ export const CUSTOM_VISUAL_DEFS = {
     options: [
       { id: 'stock', name: 'Preto Racing', price: 0, color: '#242938' },
       { id: 'gold', name: 'Ouro Rally', price: 250, color: '#facc15' },
+      { id: 'bronze', name: 'Bronze TE37', price: 280, color: '#b45309' },
+      { id: 'white', name: 'Branco WRC', price: 280, color: '#f8fafc' },
       { id: 'cyan', name: 'Ciano Cyber', price: 300, color: '#00e5ff' },
       { id: 'red', name: 'Vermelho Corsa', price: 300, color: '#ef4444' },
       { id: 'chrome', name: 'Cromado', price: 350, color: '#e2e8f0' },
@@ -216,8 +218,50 @@ export const CUSTOM_VISUAL_DEFS = {
     options: [
       { id: 'stock', name: 'Padrão', price: 0 },
       { id: 'gt_high', name: 'GT Pro Alto', price: 350 },
+      { id: 'f1_carbon', name: 'Asa Carbono F1', price: 450 },
+      { id: 'ducktail', name: 'Ducktail Baixo', price: 260 },
       { id: 'street_white', name: 'Street Branco', price: 250 },
       { id: 'clean', name: 'Clean (Sem Asa)', price: 200 },
+    ],
+  },
+  livery: {
+    label: '🎨 ADESIVOS / FAIXAS',
+    options: [
+      { id: 'stock', name: 'Original', price: 0, color: null },
+      { id: 'racing_twin', name: 'Faixa Dupla', price: 260, color: '#ffffff' },
+      { id: 'gold_trim', name: 'Faixa Ouro', price: 320, color: '#facc15' },
+      { id: 'neon_cyan', name: 'Faixa Ciano', price: 320, color: '#00e5ff' },
+      { id: 'crimson_stripe', name: 'Faixa Corsa', price: 300, color: '#ff3b6b' },
+      { id: 'clean_none', name: 'Clean (Sem Faixa)', price: 180, color: 'none' },
+    ],
+  },
+  headlights: {
+    label: '💡 COR DOS FARÓIS',
+    options: [
+      { id: 'stock', name: 'Clássico', price: 0, color: '#fef08a' },
+      { id: 'xenon', name: 'Xenon Gelo', price: 240, color: '#e0f2fe' },
+      { id: 'cyber_blue', name: 'Azul LED', price: 280, color: '#38bdf8' },
+      { id: 'jdm_gold', name: 'Amarelo JDM', price: 260, color: '#facc15' },
+      { id: 'crimson', name: 'Demon Red', price: 340, color: '#ff3b6b' },
+    ],
+  },
+  calipers: {
+    label: '🛑 PINÇAS DE FREIO',
+    options: [
+      { id: 'red', name: 'Vermelho Brembo', price: 0, color: '#ef4444' },
+      { id: 'gold', name: 'Dourado Carbon', price: 220, color: '#facc15' },
+      { id: 'cyan', name: 'Ciano Neon', price: 240, color: '#00e5ff' },
+      { id: 'lime', name: 'Verde Ácido', price: 240, color: '#32ff7e' },
+      { id: 'pink', name: 'Rosa Sakura', price: 260, color: '#f472b6' },
+    ],
+  },
+  exhaustTip: {
+    label: '💨 PONTEIRA ESCAPE',
+    options: [
+      { id: 'stock', name: 'Aço Padrão', price: 0, color: '#94a3b8' },
+      { id: 'titanium', name: 'Titânio Azul', price: 280, color: '#38bdf8' },
+      { id: 'gold_chrome', name: 'Ouro Racing', price: 320, color: '#facc15' },
+      { id: 'carbon', name: 'Carbono Dark', price: 300, color: '#334155' },
     ],
   },
   tint: {
@@ -335,14 +379,23 @@ export function getUpgradedCar(car, upg = {}, comps = {}, paintId = 'stock', tun
   const tintOpt = CUSTOM_VISUAL_DEFS.tint.options.find((o) => o.id === vis.tint);
   const wheelOpt = CUSTOM_VISUAL_DEFS.wheels.options.find((o) => o.id === vis.wheels);
   const neonOpt = CUSTOM_VISUAL_DEFS.neon.options.find((o) => o.id === vis.neon);
+  const liveryOpt = CUSTOM_VISUAL_DEFS.livery.options.find((o) => o.id === vis.livery);
+  const headlightOpt = CUSTOM_VISUAL_DEFS.headlights.options.find((o) => o.id === vis.headlights);
+  const caliperOpt = CUSTOM_VISUAL_DEFS.calipers.options.find((o) => o.id === vis.calipers);
+  const exhaustOpt = CUSTOM_VISUAL_DEFS.exhaustTip.options.find((o) => o.id === vis.exhaustTip);
   const flameOpt = CUSTOM_VISUAL_DEFS.nitroFlame.options.find((o) => o.id === vis.nitroFlame) || CUSTOM_VISUAL_DEFS.nitroFlame.options[0];
   const palette = {
     ...basePalette,
     bodyStyle: car.palette.bodyStyle || 'jdm_coupe',
     glass: tintOpt && tintOpt.color ? tintOpt.color : basePalette.glass,
-    wheelRim: wheelOpt ? wheelOpt.color : '#242938',
+    wheelRim: wheelOpt ? wheelOpt.color : (basePalette.wheelRim || '#242938'),
     spoilerStyle: vis.spoiler || 'stock',
-    spoiler: vis.spoiler === 'street_white' ? '#f8fafc' : basePalette.spoiler,
+    spoiler: vis.spoiler === 'street_white' ? '#f8fafc' : vis.spoiler === 'f1_carbon' ? '#111827' : basePalette.spoiler,
+    livery: vis.livery || 'stock',
+    stripe: liveryOpt && liveryOpt.color === 'none' ? basePalette.body : (liveryOpt && liveryOpt.color ? liveryOpt.color : basePalette.stripe),
+    headlightColor: headlightOpt ? headlightOpt.color : null,
+    caliperColor: caliperOpt ? caliperOpt.color : null,
+    exhaustTipColor: exhaustOpt && exhaustOpt.id !== 'stock' ? exhaustOpt.color : null,
   };
   const extraNitroCharges = (trb >= 3 ? 1 : 0) + (trb >= 5 ? 1 : 0);
 
