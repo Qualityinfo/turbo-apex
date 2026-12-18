@@ -506,7 +506,7 @@ class TurboApexApp {
         const info = document.createElement('div');
         info.style.flex = '1';
         info.innerHTML = `
-          <div style="font-size:11px;font-weight:900;color:#fff">${c.name}</div>
+          <div style="font-size:11px;font-weight:900;color:#fff">${c.name}${c.exclusive ? ' <span style="color:#00e5ff;font-size:8.5px;border:1px solid #00e5ff;padding:0 3px;border-radius:3px;">★ EXCLUSIVO</span>' : ''}</div>
           <div style="font-size:9px;color:#ffcc00;font-weight:700">${c.maxKmh} KM/H</div>
         `;
 
@@ -1675,7 +1675,9 @@ class TurboApexApp {
       if (!unlocked) sprite.style.opacity = '0.55';
       preview.appendChild(sprite);
       if (!unlocked) {
-        preview.insertAdjacentHTML('beforeend', `<span class="lock-pill">🔒 ${car.price} CR</span>`);
+        preview.insertAdjacentHTML('beforeend', `<span class="lock-pill">${car.exclusive ? '★ EXCLUSIVO • ' : ''}🔒 ${car.price} CR</span>`);
+      } else if (car.exclusive) {
+        preview.insertAdjacentHTML('beforeend', `<span class="lock-pill" style="border-color:#00e5ff;color:#00e5ff">★ EXCLUSIVO</span>`);
       }
 
       const statHtml = (label, val) => `

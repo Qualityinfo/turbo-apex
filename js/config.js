@@ -14,7 +14,7 @@ export const DRAW_DISTANCE = 200;
 
 export const TOTAL_AI_CARS = 6;
 export const MIN_SPEED_LIMIT_KMH = 247;
-export const MAX_SPEED_LIMIT_KMH = 354;
+export const MAX_SPEED_LIMIT_KMH = 366;
 export const DEFAULT_SPEED_LIMIT_KMH = 296;
 export function kmhToSpeed(kmh) {
   return Math.floor((kmh * 12600) / 295);
@@ -649,9 +649,10 @@ export const CARS = [
   {
     id: 'skyline_r34',
     name: 'SKYLINE GT-R R34',
-    tagline: 'Ícone JDM lendário — velocidade máxima absoluta e tração AWD',
-    maxKmh: 354,
-    price: 8500,
+    tagline: '★ EXCLUSIVO LENDÁRIO — único carro a romper a barreira dos 366 km/h!',
+    maxKmh: 366,
+    price: 15000,
+    exclusive: true,
     palette: {
       bodyStyle: 'skyline_r34',
       body: '#1d4ed8',
@@ -662,15 +663,15 @@ export const CARS = [
       spoiler: '#1d4ed8',
       wheelRim: '#facc15',
     },
-    stats: { speed: 100, accel: 99, handling: 98, nitro: 98 },
+    stats: { speed: 100, accel: 100, handling: 99, nitro: 100 },
     physics: {
-      maxSpeed: kmhToSpeed(354),
-      accel: 5650,
-      braking: 12900,
-      handling: 2.75,
-      driftBoost: 1.35,
-      nitroMaxSpeed: kmhToSpeed(354),
-      nitroDuration: 3.3,
+      maxSpeed: kmhToSpeed(366),
+      accel: 5750,
+      braking: 13000,
+      handling: 2.78,
+      driftBoost: 1.36,
+      nitroMaxSpeed: kmhToSpeed(366),
+      nitroDuration: 3.4,
       nitroCharges: 4,
       fuelBurn: 0.94,
     },
