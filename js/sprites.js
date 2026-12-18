@@ -108,6 +108,13 @@ export function createCarSprite(palette, steer = 0, options = {}) {
     cabWBase = 24;
     cabTop = 10;
     cabH = 8;
+  } else if (style === 'skyline_r34') {
+    rearWBase = 50;
+    bodyTop = 16;
+    bodyH = 10;
+    cabWBase = 34;
+    cabTop = 8;
+    cabH = 8;
   }
 
   const rearW = rearWBase - absS * 2;
@@ -145,12 +152,18 @@ export function createCarSprite(palette, steer = 0, options = {}) {
       rect(ctx, centerX + ox + 1, 30, 1, 2, '#0a0c12');
     }
     exhaustPoints.push(centerX - 7, centerX + 4);
-  } else if (style === 'jdm_coupe') {
-    // Classic JDM single large cannon exhaust on right + tow hook on left
+  } else if (style === 'jdm_coupe' || style === 'skyline_r34') {
+    // Classic JDM / Skyline R34 titanium cannon exhaust (blue-burnt tip) on right + Nismo diffuser fins!
     const exR = rearX + rearW - 13;
-    rect(ctx, exR, 29, 7, 4, '#cbd5e1');
+    rect(ctx, exR, 29, 7, 4, style === 'skyline_r34' ? '#38bdf8' : '#cbd5e1');
     rect(ctx, exR + 1, 30, 5, 2, '#0a0c12');
     rect(ctx, rearX + 8, 30, 3, 3, '#ef4444'); // JDM red tow hook
+    if (style === 'skyline_r34') {
+      // Nismo rear diffuser fins
+      for (let fx = rearX + 14; fx < rearX + rearW - 15; fx += 5) {
+        rect(ctx, fx, 28, 2, 5, '#334155');
+      }
+    }
     exhaustPoints.push(exR + 1);
   } else if (style === 'hyper_lmp') {
     // High-mounted top-exit prototype exhausts
@@ -317,6 +330,13 @@ export function createCarSprite(palette, steer = 0, options = {}) {
       rect(ctx, rearX + rearW - 1, 11, 3, 9, palette.spoiler);
       rect(ctx, rearX - 2, 10, rearW + 4, 3, palette.spoiler);
       rect(ctx, rearX, 10, rearW, 1, palette.bodyLight);
+    } else if (style === 'skyline_r34') {
+      // Iconic R34 GT-R body-colored high-mount endplate wing with carbon upper blade
+      rect(ctx, rearX + 1, 10, 4, 7, palette.bodyDark);
+      rect(ctx, rearX + rearW - 5, 10, 4, 7, palette.bodyDark);
+      rect(ctx, rearX + 1, 10, rearW - 2, 3, palette.spoiler);
+      rect(ctx, rearX + 5, 10, rearW - 10, 2, '#1e293b'); // carbon center blade
+      rect(ctx, rearX + 2, 9, rearW - 4, 1, palette.bodyLight);
     } else {
       // jdm_coupe classic street wing
       rect(ctx, rearX + 5, 13, 3, 4, '#151822');
@@ -344,6 +364,19 @@ export function createCarSprite(palette, steer = 0, options = {}) {
     // Continuous thin full-width supercar LED lightbar
     rect(ctx, rearX + 3, 21, rearW - 6, 3, tailColor);
     rect(ctx, rearX + 5, 22, rearW - 10, 1, tailGlow);
+  } else if (style === 'skyline_r34') {
+    // Legendary R34 GT-R asymmetric 4 round "afterburner" taillights (large outer + smaller inner!) + red GT-R badge
+    rect(ctx, rearX + 2, 18, 6, 6, tailColor);
+    rect(ctx, rearX + 3, 19, 4, 4, tailGlow);
+    rect(ctx, rearX + 4, 20, 2, 2, isBraking ? '#ffffff' : '#ff1e3c');
+    rect(ctx, rearX + 9, 19, 4, 4, tailColor);
+    rect(ctx, rearX + 10, 20, 2, 2, tailGlow);
+    rect(ctx, rearX + rearW - 13, 19, 4, 4, tailColor);
+    rect(ctx, rearX + rearW - 12, 20, 2, 2, tailGlow);
+    rect(ctx, rearX + rearW - 8, 18, 6, 6, tailColor);
+    rect(ctx, rearX + rearW - 7, 19, 4, 4, tailGlow);
+    rect(ctx, rearX + rearW - 6, 20, 2, 2, isBraking ? '#ffffff' : '#ff1e3c');
+    rect(ctx, rearX + rearW - 12, 17, 4, 2, '#ef4444'); // Iconic red GT-R badge!
   } else if (style === 'jdm_coupe') {
     // Iconic Skyline GT-R quad round taillights (2+2 circles)
     for (const lx of [rearX + 3, rearX + 9, rearX + rearW - 13, rearX + rearW - 7]) {
@@ -458,6 +491,11 @@ export function createSideCarSprite(palette) {
       rect(ctx, 8, 13, 10, 9, palette.spoiler);
       rect(ctx, 6, 12, 14, 3, palette.spoiler);
       rect(ctx, 7, 12, 12, 1, palette.bodyLight);
+    } else if (style === 'skyline_r34') {
+      // Iconic R34 GT-R high-arch rear wing
+      rect(ctx, 11, 10, 5, 11, palette.bodyDark);
+      rect(ctx, 7, 9, 15, 4, palette.spoiler);
+      rect(ctx, 8, 9, 13, 1, palette.bodyLight);
     } else {
       // jdm_coupe standard street wing
       rect(ctx, 12, 13, 4, 8, '#151822');
@@ -634,6 +672,40 @@ export function createSideCarSprite(palette) {
     rect(ctx, 106, 24, 8, 3, '#fef08a');
     rect(ctx, 109, 25, 5, 1, '#ffffff');
     rect(ctx, 10, 25, 6, 2, '#ef4444');
+  } else if (style === 'skyline_r34') {
+    // Legendary Nissan Skyline GT-R R34 3-box coupe silhouette:
+    // Squared muscular rear & front fenders, crisp flat roof, aggressive straight nose + giant silver intercooler!
+    rearWheelX = 32;
+    frontWheelX = 96;
+    rect(ctx, 10, 21, 106, 15, palette.bodyDark);
+    rect(ctx, 11, 19, 104, 14, palette.body);
+    rect(ctx, 104, 21, 14, 13, palette.bodyDark);
+    rect(ctx, 106, 22, 12, 9, palette.body);
+    // Giant exposed aluminum front-mount intercooler!
+    rect(ctx, 110, 30, 8, 5, '#e2e8f0');
+    rect(ctx, 111, 31, 6, 3, '#64748b');
+    rect(ctx, 112, 32, 4, 1, '#cbd5e1');
+    // Carbon side skirt & Nismo rear lower lip
+    rect(ctx, 11, 34, 106, 3, '#0f172a');
+    rect(ctx, 14, 19, 98, 2, palette.bodyLight);
+    // Twin side racing stripes
+    rect(ctx, 14, 27, 98, 2, palette.stripe);
+    rect(ctx, 14, 30, 98, 1, palette.stripe);
+    // Classic 3-box R34 Greenhouse (upright A & C pillars)
+    rect(ctx, 27, 11, 50, 10, palette.bodyDark);
+    rect(ctx, 29, 10, 46, 10, palette.body);
+    rect(ctx, 32, 9, 40, 2, palette.bodyLight);
+    rect(ctx, 33, 12, 40, 8, palette.glass);
+    rect(ctx, 51, 12, 3, 8, '#111827');
+    rect(ctx, 37, 13, 10, 2, 'rgba(255,255,255,0.48)');
+    rect(ctx, 57, 13, 11, 2, 'rgba(255,255,255,0.48)');
+    rect(ctx, 73, 18, 5, 3, palette.bodyDark);
+    // Iconic R34 clear xenon headlight, round rear taillight glow & front fender aero vent
+    rect(ctx, 110, 23, 8, 4, '#e0f2fe');
+    rect(ctx, 113, 24, 5, 2, '#ffffff');
+    rect(ctx, 10, 22, 5, 5, '#ef4444');
+    rect(ctx, 10, 23, 3, 3, '#fca5a5');
+    rect(ctx, 78, 25, 6, 4, '#0f172a');
   } else {
     // jdm_coupe (VIPER RS): classic nimble 2-door JDM street tuner with visible front intercooler
     rect(ctx, 11, 23, 104, 13, palette.bodyDark);

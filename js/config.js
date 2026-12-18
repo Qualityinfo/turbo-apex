@@ -593,6 +593,35 @@ export const CARS = [
       fuelBurn: 0.96,
     },
   },
+  {
+    id: 'skyline_r34',
+    name: 'SKYLINE GT-R R34',
+    tagline: 'Ícone JDM lendário — velocidade máxima absoluta e tração AWD',
+    maxKmh: 354,
+    price: 8500,
+    palette: {
+      bodyStyle: 'skyline_r34',
+      body: '#1d4ed8',
+      bodyDark: '#1e3a8a',
+      bodyLight: '#60a5fa',
+      stripe: '#e2e8f0',
+      glass: '#0f172a',
+      spoiler: '#1d4ed8',
+      wheelRim: '#facc15',
+    },
+    stats: { speed: 100, accel: 99, handling: 98, nitro: 98 },
+    physics: {
+      maxSpeed: kmhToSpeed(354),
+      accel: 5650,
+      braking: 12900,
+      handling: 2.75,
+      driftBoost: 1.35,
+      nitroMaxSpeed: kmhToSpeed(354),
+      nitroDuration: 3.3,
+      nitroCharges: 4,
+      fuelBurn: 0.94,
+    },
+  },
 ];
 
 export const AI_DRIVERS = [

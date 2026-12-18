@@ -1,6 +1,6 @@
-// TURBO APEX 16 — PWA Service Worker v30 (9 New World League Chapters 19-27 + Skyline Circuit)
+// TURBO APEX 16 — PWA Service Worker v31 (Added Legendary SKYLINE GT-R R34 — 354 km/h)
 
-const CACHE_NAME = 'turbo-apex-16-pwa-v30';
+const CACHE_NAME = 'turbo-apex-16-pwa-v31';
 const CORE_ASSETS = [
   './',
   './index.html',
