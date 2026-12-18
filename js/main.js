@@ -59,6 +59,10 @@ class TurboApexApp {
     this.lan = new LanClient();
     this.lanUrl = '';
     this._lanPollTimer = null;
+    // Global silent resilience against transient WebRTC/Audio/Clipboard rejections so the tab never crashes
+    window.addEventListener('unhandledrejection', (ev) => {
+      ev.preventDefault();
+    });
     this.setupLanCallbacks();
     this.startLanAlwaysOn();
 

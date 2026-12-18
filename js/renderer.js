@@ -1166,16 +1166,12 @@ export class GameRenderer {
         const gw2 = p2.w * 0.72;
         drawPolygon(ctx, p1.x - gw1, y1, p1.x + gw1, y1, p2.x + gw2, y2, p2.x - gw2, y2, 'rgba(0, 0, 0, 0.065)');
       }
-      // Glossy wet-road center reflection when raining
-      if (wetness > 0.18 && distIdx < 50 && seg.index % 2 === 0) {
+    // Glossy wet-road center reflection when raining (pre-quantized color to avoid per-segment string GC!)
+      if (wetness > 0.18 && distIdx < 48 && seg.index % 2 === 0) {
         const sw1 = p1.w * 0.34;
         const sw2 = p2.w * 0.34;
-        drawPolygon(
-          ctx,
-          p1.x - sw1, y1, p1.x + sw1, y1,
-          p2.x + sw2, y2, p2.x - sw2, y2,
-          `rgba(165, 220, 255, ${(wetness * 0.11).toFixed(3)})`
-        );
+        const wetCol = wetness > 0.6 ? 'rgba(165, 220, 255, 0.10)' : 'rgba(165, 220, 255, 0.06)';
+        drawPolygon(ctx, p1.x - sw1, y1, p1.x + sw1, y1, p2.x + sw2, y2, p2.x - sw2, y2, wetCol);
       }
 
       const e1 = Math.max(1, l1 * 0.85);
@@ -1529,15 +1525,17 @@ export class GameRenderer {
     const impSquash = impActive ? Math.abs(impWave) * 0.06 : 0;
 
     ctx.save();
-    ctx.translate(cx + impShiftX, cy + shiftJoltY + curbRumbleY + launchRevVib);
+    const safeTx = Number.isFinite(cx + impShiftX) ? cx + impShiftX : CANVAS_WIDTH / 2;
+    const safeTy = Number.isFinite(cy + shiftJoltY + curbRumbleY + launchRevVib) ? cy + shiftJoltY + curbRumbleY + launchRevVib : CANVAS_HEIGHT - 53;
+    ctx.translate(safeTx, safeTy);
     const tiltAngle = roll * 0.065 + (p.driftAngle || 0) * 0.145 + impTilt;
-    if (Math.abs(tiltAngle) > 0.004) {
-      ctx.rotate(tiltAngle);
+    if (Number.isFinite(tiltAngle) && Math.abs(tiltAngle) > 0.004) {
+      ctx.rotate(clampCoord(tiltAngle, -0.35, 0.35));
     }
     const driftStretchX = p.drifting ? 1 + Math.abs(p.driftAngle || 0) * 0.045 : 1;
     const suspCompY = clampCoord(suspSpring * 0.008, -0.032, 0.032);
-    const squatScaleY = 1 - pitch * 0.025 - suspCompY + (p.shiftCutTimer > 0 ? 0.018 : 0) - impSquash;
-    const squatScaleX = (1 + pitch * 0.018 + suspCompY * 0.65 + impSquash * 1.15) * driftStretchX;
+    const squatScaleY = clampCoord(1 - pitch * 0.025 - suspCompY + (p.shiftCutTimer > 0 ? 0.018 : 0) - impSquash, 0.85, 1.15);
+    const squatScaleX = clampCoord((1 + pitch * 0.018 + suspCompY * 0.65 + impSquash * 1.15) * driftStretchX, 0.85, 1.18);
     ctx.scale(squatScaleX, squatScaleY);
     ctx.drawImage(sprite, -w / 2, -h / 2, w, h);
 

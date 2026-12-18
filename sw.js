@@ -1,6 +1,6 @@
-// TURBO APEX 16 — PWA Service Worker v40 (1-Click Invite, Auto-Join Link & Instant 4-Letter Code Entry)
+// TURBO APEX 16 — PWA Service Worker v41 (Zero-Lag Particle Cap, Reduced String GC & Crash-Proof Resilience)
 
-const CACHE_NAME = 'turbo-apex-16-pwa-v40';
+const CACHE_NAME = 'turbo-apex-16-pwa-v41';
 const CORE_ASSETS = [
   './',
   './index.html',

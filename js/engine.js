@@ -1521,8 +1521,8 @@ export class RaceEngine {
       p.visualSteer = Math.sign(p.turnRoll) * 2;
     }
 
-    // Engine smoke particles when car is damaged (< 40% integrity)
-    if (isRacing && p.health < 40 && Math.random() < (p.criticalDamage ? 0.75 : 0.35)) {
+    // Engine smoke particles when car is damaged (< 40% integrity) — capped at 120 active particles for zero-lag!
+    if (isRacing && p.health < 40 && this.particles.length < 120 && Math.random() < (p.criticalDamage ? 0.75 : 0.35)) {
       this.particles.push({
         x: 320 + (Math.random() - 0.5) * 34,
         y: 304,
@@ -1535,8 +1535,8 @@ export class RaceEngine {
       });
     }
 
-    // Off-road dust particles
-    if (p.offRoad && p.speed > 1800 && Math.random() < 0.6) {
+    // Off-road dust particles (capped for zero-lag on mobile!)
+    if (p.offRoad && p.speed > 1800 && this.particles.length < 120 && Math.random() < 0.55) {
       this.particles.push({
         x: 320 + (Math.random() - 0.5) * 60,
         y: 338,
