@@ -1,6 +1,6 @@
-// TURBO APEX 16 — PWA Service Worker v28 (Career Daily Missions & Bonus Chest)
+// TURBO APEX 16 — PWA Service Worker v29 (Mobile True 16:9 Resolution, dvh & Safe-Area Fix)
 
-const CACHE_NAME = 'turbo-apex-16-pwa-v28';
+const CACHE_NAME = 'turbo-apex-16-pwa-v29';
 const CORE_ASSETS = [
   './',
   './index.html',
