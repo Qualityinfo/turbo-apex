@@ -1,6 +1,6 @@
-// TURBO APEX 16 — PWA Service Worker v36 (Realistic Physics: Trail-Braking, Thermal Brakes, v^2 Downforce & Dirty Air)
+// TURBO APEX 16 — PWA Service Worker v37 (Full Bug-Fix Sweep: Suspension NaN, FinishTime, World League Bar)
 
-const CACHE_NAME = 'turbo-apex-16-pwa-v36';
+const CACHE_NAME = 'turbo-apex-16-pwa-v37';
 const CORE_ASSETS = [
   './',
   './index.html',

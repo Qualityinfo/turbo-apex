@@ -2109,7 +2109,8 @@ class TurboApexApp {
     });
 
     const curLeague = CAREER_LEAGUES[this.selectedLeagueIdx] || CAREER_LEAGUES[0];
-    // Update League Progress Bar (completed chapters / 6 and stars / 18)
+    // Update League Progress Bar dynamically (6 chapters/18 stars for Leagues 1-3, 9 chapters/27 stars for World League!)
+    const lgTotal = Math.max(1, Math.min(CAREER_EVENTS.length - 1, curLeague.endIdx) - curLeague.startIdx + 1);
     let lgCompleted = 0;
     let lgStars = 0;
     for (let idx = curLeague.startIdx; idx <= curLeague.endIdx && idx < CAREER_EVENTS.length; idx++) {
@@ -2119,8 +2120,8 @@ class TurboApexApp {
     }
     const lgFillEl = document.getElementById('career-league-prog-fill');
     const lgTxtEl = document.getElementById('career-league-prog-txt');
-    if (lgFillEl) lgFillEl.style.width = `${Math.round((lgCompleted / 6) * 100)}%`;
-    if (lgTxtEl) lgTxtEl.textContent = `${lgCompleted}/6 CAPÍTULOS • ${lgStars}/18 ★`;
+    if (lgFillEl) lgFillEl.style.width = `${Math.min(100, Math.round((lgCompleted / lgTotal) * 100))}%`;
+    if (lgTxtEl) lgTxtEl.textContent = `${lgCompleted}/${lgTotal} CAPÍTULOS • ${lgStars}/${lgTotal * 3} ★`;
 
     const grid = document.getElementById('career-grid');
     if (grid) {

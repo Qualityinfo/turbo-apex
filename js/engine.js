@@ -59,11 +59,17 @@ export class RaceEngine {
       turnRoll: 0, // -1..1 smooth cornering body roll & suspension weight transfer
       camRoll: 0, // smooth horizon camera bank angle (radians)
       camFovMult: 1.0, // smooth speed & boost dynamic FOV multiplier
+      suspY: 0,
+      suspVelY: 0,
+      brakeTemp: 0,
       lap: 1,
       totalDistance: 0,
       lapTime: 0,
       bestLap: Infinity,
       totalTime: 0,
+      finished: false,
+      finishTime: 0,
+      trapSpeedKmh: 0,
 
       // Nitro + Skill-to-Nitro recharge bar (0..100 -> +1 Nitro!)
       nitroCharges: 3,
@@ -1488,7 +1494,7 @@ export class RaceEngine {
 
     // Real spring-damper vertical chassis suspension reacting to hills (crestLoad), curbs, braking dive & boost squat!
     const hillDelta = clamp(((playerSeg.p2.world.y || 0) - (playerSeg.p1.world.y || 0)) / 90, -1.5, 1.5);
-    const curbBump = p.onCurb && speedRatio > 0.2 ? Math.sin(this.now * 0.095) * 1.65 * speedRatio : 0;
+    const curbBump = p.onCurb && speedRatio > 0.2 ? Math.sin((p.totalTime || 0) * 95) * 1.65 * speedRatio : 0;
     const targetSuspY = clamp(hillDelta * 2.2 + (p.accelPitch || 0) * 1.9 + curbBump, -5.5, 5.5);
     p.suspY = Number.isFinite(p.suspY) ? p.suspY : 0;
     p.suspVelY = Number.isFinite(p.suspVelY) ? p.suspVelY : 0;
@@ -1633,6 +1639,8 @@ export class RaceEngine {
             }
           } else {
             // Player finished the race!
+            p.finished = true;
+            p.finishTime = p.totalTime;
             this.phase = 'finished';
             this.audio.playLapFanfare(true);
             this.buildFinalStandings();
