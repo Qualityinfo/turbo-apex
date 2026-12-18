@@ -391,8 +391,9 @@
           <span id="career-rep-rank" class="career-rep-pill">RANKING: #19/19</span>
         </div>
 
-        <!-- Organized Paddock Action Toolbar (5 uniform aligned buttons) -->
+        <!-- Organized Paddock Action Toolbar (6 uniform aligned buttons) -->
         <div class="career-toolbar">
+          <button id="btn-open-daily" class="career-tool-btn tool-orange">🎯 DIÁRIAS <span id="daily-ready-badge" class="inbox-badge hidden">0</span></button>
           <button id="btn-open-hub" class="career-tool-btn tool-gold">🏆 TABELA</button>
           <button id="btn-open-inbox" class="career-tool-btn tool-purple">📩 PADDOCK <span id="inbox-unread-badge" class="inbox-badge hidden">0</span></button>
           <button id="btn-repair-car" class="career-tool-btn tool-green" title="Condição do Carro Fixo — clique para revisar">🛠️ 100%</button>
@@ -687,6 +688,28 @@
           <div id="sponsor-contracts-grid" class="sponsor-contracts-grid"></div>
           <div class="modal-actions">
             <button id="btn-sponsors-close" class="retro-btn ghost">FECHAR</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- CAREER DAILY MISSIONS MODAL -->
+      <div id="screen-daily-missions" class="overlay-screen modal-dim">
+        <div class="modal-box wide daily-modal-box">
+          <div class="step-tag" id="daily-date-tag">🎯 MISSÕES DIÁRIAS • RENOVAM TODO DIA</div>
+          <h2>🎯 MISSÕES DIÁRIAS DA CARREIRA</h2>
+          <div id="daily-missions-list" class="daily-missions-list"></div>
+          <div id="daily-chest-card" class="daily-chest-card">
+            <div class="daily-chest-info">
+              <span class="daily-chest-ico">🎁</span>
+              <div>
+                <b>BAÚ BÔNUS DIÁRIO (<span id="daily-chest-prog">0/3</span>)</b>
+                <div style="font-size:10px;color:#cbd5e1;">Complete as 3 missões de hoje para ganhar <b>+800 CR</b> e <b>+250 XP</b>!</div>
+              </div>
+            </div>
+            <button id="btn-claim-daily-chest" class="retro-btn primary" disabled>🔒 0/3</button>
+          </div>
+          <div class="modal-actions">
+            <button id="btn-daily-close" class="retro-btn ghost">FECHAR</button>
           </div>
         </div>
       </div>

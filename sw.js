@@ -1,6 +1,6 @@
-// TURBO APEX 16 — PWA Service Worker v27 (Security Hardening, Anti-Crash & Performance Lock)
+// TURBO APEX 16 — PWA Service Worker v28 (Career Daily Missions & Bonus Chest)
 
-const CACHE_NAME = 'turbo-apex-16-pwa-v27';
+const CACHE_NAME = 'turbo-apex-16-pwa-v28';
 const CORE_ASSETS = [
   './',
   './index.html',

@@ -3377,8 +3377,8 @@ kbd {
   width: 100%;
   max-width: 780px;
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 6px;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 5px;
 }
 .career-tool-btn {
   font-family: inherit;
@@ -3406,8 +3406,160 @@ kbd {
   background: rgba(20, 32, 66, 0.96);
 }
 .career-tool-btn.tool-gold { border-color: rgba(250, 204, 21, 0.7); color: #facc15; }
+.career-tool-btn.tool-orange { border-color: rgba(251, 146, 60, 0.78); color: #fb923c; }
 .career-tool-btn.tool-purple { border-color: rgba(192, 132, 252, 0.7); color: #d8b4fe; }
 .career-tool-btn.tool-green { border-color: rgba(50, 255, 126, 0.7); color: #32ff7e; }
+
+/* ===== CAREER DAILY MISSIONS MODAL ===== */
+.daily-modal-box {
+  max-width: 560px !important;
+  gap: 10px;
+}
+
+.daily-missions-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.daily-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 7px;
+  background: rgba(11, 18, 38, 0.94);
+  border: 1.5px solid #2c3f73;
+  text-align: left;
+}
+
+.daily-card.ready {
+  border-color: #32ff7e;
+  box-shadow: 0 0 12px rgba(50, 255, 126, 0.22);
+}
+
+.daily-card.claimed {
+  opacity: 0.65;
+  border-color: #334155;
+}
+
+.daily-card-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+}
+
+.daily-ico {
+  font-size: 22px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.daily-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1;
+  min-width: 0;
+}
+
+.daily-info b {
+  font-size: 11.5px;
+  color: #f8fafc;
+  letter-spacing: 0.6px;
+}
+
+.daily-info small {
+  font-size: 10px;
+  color: #94a3b8;
+}
+
+.daily-prog-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 2px;
+}
+
+.daily-prog-track {
+  flex: 1;
+  height: 6px;
+  background: #17203b;
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.daily-prog-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #fb923c, #facc15);
+  transition: width 0.25s ease;
+}
+
+.daily-card.ready .daily-prog-fill,
+.daily-card.claimed .daily-prog-fill {
+  background: linear-gradient(90deg, #22c55e, #32ff7e);
+}
+
+.daily-prog-txt {
+  font-size: 9.5px;
+  font-weight: 900;
+  color: #cbd5e1;
+  min-width: 34px;
+  text-align: right;
+}
+
+.daily-claim-btn {
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 900;
+  padding: 6px 10px;
+  border-radius: 5px;
+  border: 1.5px solid #334155;
+  background: #17203b;
+  color: #94a3b8;
+  cursor: default;
+  white-space: nowrap;
+}
+
+.daily-claim-btn.can-claim {
+  background: linear-gradient(180deg, #4ade80, #16a34a);
+  border-color: #bbf7d0;
+  color: #052e16;
+  cursor: pointer;
+  box-shadow: 0 3px 0 #14532d;
+}
+
+.daily-claim-btn.can-claim:hover {
+  filter: brightness(1.12);
+}
+
+.daily-chest-card {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 7px;
+  background: linear-gradient(90deg, rgba(250, 204, 21, 0.14), rgba(15, 23, 42, 0.94));
+  border: 1.5px solid #facc15;
+  text-align: left;
+}
+
+.daily-chest-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.daily-chest-ico {
+  font-size: 24px;
+  line-height: 1;
+}
 .career-tool-btn.tool-emerald { border-color: rgba(52, 211, 153, 0.7); color: #6ee7b7; }
 .career-tool-btn.tool-cyan { border-color: rgba(0, 229, 255, 0.7); color: #38bdf8; }
 

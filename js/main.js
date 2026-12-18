@@ -25,6 +25,7 @@ import {
   CAREER_NEWS,
   CAREER_FLASH_CHALLENGES,
   CAREER_TROPHIES,
+  CAREER_DAILY_MISSIONS,
   TIRE_COMPOUNDS,
   DEFAULT_TUNING,
   getUpgradedCar,
@@ -956,6 +957,11 @@ class TurboApexApp {
     document.getElementById('btn-edit-pilot')?.addEventListener('click', () => this.openPilotCreator());
     document.getElementById('btn-open-pilot-card')?.addEventListener('click', () => this.openPilotCreator());
     document.getElementById('btn-open-perks')?.addEventListener('click', () => this.openPerksModal());
+    document.getElementById('btn-open-daily')?.addEventListener('click', () => this.openDailyMissionsModal());
+    document.getElementById('btn-daily-close')?.addEventListener('click', () => {
+      document.getElementById('screen-daily-missions')?.classList.remove('active');
+    });
+    document.getElementById('btn-claim-daily-chest')?.addEventListener('click', () => this.claimDailyBonusChest());
     document.getElementById('btn-perks-close')?.addEventListener('click', () => {
       document.getElementById('screen-perks')?.classList.remove('active');
     });
@@ -2009,7 +2015,9 @@ class TurboApexApp {
       careerScreenEl.classList.add(isLegend ? 'league-theme-legend' : `league-theme-${this.selectedLeagueIdx || 0}`);
     }
 
-    // Update Perks Level Chip, Mini XP Bar & Legend Mode Toggle
+    // Update Perks Level Chip, Mini XP Bar, Daily Missions Badge & Legend Mode Toggle
+    this.ensureDailyMissions();
+    this.updateDailyMissionsBadge();
     const lv = this.career.level || 1;
     const xp = this.career.xp || 0;
     const xpNeed = lv * 250;
@@ -2316,6 +2324,159 @@ class TurboApexApp {
     }
 
     modal.classList.add('active');
+  }
+
+  getTodayDateKey() {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+
+  ensureDailyMissions() {
+    const today = this.getTodayDateKey();
+    if (this.career.daily && this.career.daily.date === today && Array.isArray(this.career.daily.items) && this.career.daily.items.length === 3) {
+      return this.career.daily;
+    }
+    // Deterministic daily pick of 3 distinct missions based on date seed
+    let seed = 0;
+    for (let i = 0; i < today.length; i++) seed = (seed * 31 + today.charCodeAt(i)) >>> 0;
+    const pool = CAREER_DAILY_MISSIONS.slice();
+    const picked = [];
+    for (let k = 0; k < 3 && pool.length > 0; k++) {
+      const idx = (seed + k * 7) % pool.length;
+      const def = pool.splice(idx, 1)[0];
+      picked.push({ id: def.id, progress: 0, claimed: false });
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+    }
+    this.career.daily = { date: today, items: picked, chestClaimed: false };
+    this.saveCareer();
+    return this.career.daily;
+  }
+
+  updateDailyMissionsBadge() {
+    const daily = this.ensureDailyMissions();
+    let readyCount = 0;
+    let doneCount = 0;
+    for (const item of daily.items) {
+      const def = CAREER_DAILY_MISSIONS.find((m) => m.id === item.id);
+      if (!def) continue;
+      const isDone = item.progress >= def.target;
+      if (isDone) doneCount++;
+      if (isDone && !item.claimed) readyCount++;
+    }
+    if (doneCount >= 3 && !daily.chestClaimed) readyCount++;
+    const badge = document.getElementById('daily-ready-badge');
+    if (badge) {
+      badge.classList.toggle('hidden', readyCount === 0);
+      badge.textContent = String(readyCount);
+    }
+    document.getElementById('btn-open-daily')?.classList.toggle('perk-pulse', readyCount > 0);
+  }
+
+  openDailyMissionsModal() {
+    const daily = this.ensureDailyMissions();
+    const dateTag = document.getElementById('daily-date-tag');
+    if (dateTag) dateTag.textContent = `🎯 MISSÕES DE HOJE (${daily.date}) • RENOVAM À MEIA-NOITE`;
+
+    const listEl = document.getElementById('daily-missions-list');
+    let doneCount = 0;
+    if (listEl) {
+      listEl.innerHTML = '';
+      for (const item of daily.items) {
+        const def = CAREER_DAILY_MISSIONS.find((m) => m.id === item.id);
+        if (!def) continue;
+        const cur = Math.min(def.target, item.progress || 0);
+        const pct = Math.round((cur / def.target) * 100);
+        const isDone = cur >= def.target;
+        if (isDone) doneCount++;
+        const canClaim = isDone && !item.claimed;
+
+        const card = document.createElement('div');
+        card.className = `daily-card ${item.claimed ? 'claimed' : canClaim ? 'ready' : ''}`;
+        card.innerHTML = `
+          <div class="daily-card-left">
+            <span class="daily-ico">${def.icon}</span>
+            <div class="daily-info">
+              <b>${def.title}</b>
+              <small>${def.desc} • <span style="color:#facc15">+${def.rewardCr} CR</span> &amp; <span style="color:#00e5ff">+${def.rewardXp} XP</span></small>
+              <div class="daily-prog-row">
+                <div class="daily-prog-track"><div class="daily-prog-fill" style="width:${pct}%"></div></div>
+                <span class="daily-prog-txt">${cur}/${def.target}</span>
+              </div>
+            </div>
+          </div>
+          <button class="daily-claim-btn ${canClaim ? 'can-claim' : ''}" ${canClaim ? '' : 'disabled'}>
+            ${item.claimed ? '✅ RESGATADO' : canClaim ? '💰 RESGATAR' : `${cur}/${def.target}`}
+          </button>
+        `;
+        if (canClaim) {
+          card.querySelector('button').addEventListener('click', () => {
+            item.claimed = true;
+            this.garage.credits += def.rewardCr;
+            this.awardCareerXP(def.rewardXp);
+            this.saveGarage();
+            this.saveCareer();
+            this.audio.playBoost(1.1);
+            this.openDailyMissionsModal();
+            this.openCareerScreen();
+            document.getElementById('screen-daily-missions')?.classList.add('active');
+          });
+        }
+        listEl.appendChild(card);
+      }
+    }
+
+    const progEl = document.getElementById('daily-chest-prog');
+    if (progEl) progEl.textContent = `${doneCount}/3`;
+    const chestBtn = document.getElementById('btn-claim-daily-chest');
+    if (chestBtn) {
+      const canChest = doneCount >= 3 && !daily.chestClaimed;
+      chestBtn.disabled = !canChest;
+      chestBtn.textContent = daily.chestClaimed ? '✅ RESGATADO' : canChest ? '🎁 ABRIR BAÚ!' : `🔒 ${doneCount}/3`;
+    }
+
+    this.updateDailyMissionsBadge();
+    document.getElementById('screen-daily-missions')?.classList.add('active');
+  }
+
+  claimDailyBonusChest() {
+    const daily = this.ensureDailyMissions();
+    if (daily.chestClaimed) return;
+    const allDone = daily.items.every((item) => {
+      const def = CAREER_DAILY_MISSIONS.find((m) => m.id === item.id);
+      return def && (item.progress || 0) >= def.target;
+    });
+    if (!allDone) return;
+    daily.chestClaimed = true;
+    this.garage.credits += 800;
+    this.awardCareerXP(250);
+    this.saveGarage();
+    this.saveCareer();
+    this.audio.playBoost(1.25);
+    this.openCareerScreen();
+    this.openDailyMissionsModal();
+  }
+
+  advanceDailyMissionsAfterRace(tel, pos, stars) {
+    const daily = this.ensureDailyMissions();
+    let newlyCompleted = 0;
+    for (const item of daily.items) {
+      const def = CAREER_DAILY_MISSIONS.find((m) => m.id === item.id);
+      if (!def || item.progress >= def.target) continue;
+      const gain = def.delta(tel, pos, stars) || 0;
+      if (gain > 0) {
+        item.progress = Math.min(def.target, (item.progress || 0) + gain);
+        if (item.progress >= def.target) {
+          newlyCompleted++;
+          this.pushPaddockMessage('🎯 MISSÃO DIÁRIA CONCLUÍDA!', `"${def.title}" pronta! Abra 🎯 DIÁRIAS no Paddock para resgatar +${def.rewardCr} CR e +${def.rewardXp} XP!`, '#fb923c');
+        }
+      }
+    }
+    this.saveCareer();
+    this.updateDailyMissionsBadge();
+    return newlyCompleted;
   }
 
   getFlashChallenge(ev) {
@@ -3601,6 +3762,9 @@ class TurboApexApp {
       const flashMet = !!(flash && flash.check(tel, pos));
       const flashCr = flashMet ? flash.bonusCr : 0;
       const flashXp = flashMet ? flash.bonusXp : 0;
+
+      // 3B. Advance Career Daily Missions!
+      const dailyDoneNow = this.advanceDailyMissionsAfterRace(tel, pos, stars);
 
       // 4. Fixed Car Condition Wear & Historical Stats
       const wearLoss = Math.min(28, 6 + (tel.collisions || 0) * 5);
