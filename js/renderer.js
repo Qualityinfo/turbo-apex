@@ -1410,24 +1410,39 @@ export class GameRenderer {
     const jackLiftPx = Math.round((p.pitJackLift || 0) * 10);
     const w = 138;
     const h = 86;
-    // Dynamic chase-camera lateral glide + suspension dip under cornering G-force & acceleration squat
-    const lateralGlide = Math.round(roll * 9 + (p.driftAngle || 0) * 5);
-    const suspDip = Math.min(3.5, Math.abs(roll) * 2.0) + pitch * 2.0 - jackLiftPx;
+    // Dynamic chase-camera lateral glide + tail swing during drift + suspension dip under cornering G-force
+    const driftAng = p.driftAngle || 0;
+    const lateralGlide = Math.round(roll * 11 + driftAng * 14);
+    const suspDip = Math.min(4.2, Math.abs(roll) * 2.2 + Math.abs(driftAng) * 1.4) + pitch * 2.0 - jackLiftPx;
     const cx = Math.round(CANVAS_WIDTH / 2 + lateralGlide);
     const cy = Math.round(CANVAS_HEIGHT - h / 2 - 10 + bounce + suspDip);
 
-    // Draw subtle dark rubber skid marks behind rear tires while drifting or hard high-speed cornering
-    if (!p.offRoad && (p.drifting || (Math.abs(roll) > 0.85 && speedRatio > 0.78))) {
-      ctx.fillStyle = p.drifting ? 'rgba(15, 20, 30, 0.34)' : 'rgba(15, 20, 30, 0.20)';
-      const dir = p.drifting ? (p.driftDir || 1) : Math.sign(roll);
+    // Draw rich dark rubber skid marks + glowing drift heat streaks behind both rear tires!
+    if (!p.offRoad && (p.drifting || (Math.abs(roll) > 0.82 && speedRatio > 0.75))) {
+      const dir = p.drifting ? (p.driftDir || Math.sign(driftAng) || 1) : Math.sign(roll);
+      const sweep = p.drifting ? dir * (22 + Math.abs(driftAng) * 18) : dir * 16;
+      ctx.fillStyle = p.drifting ? 'rgba(10, 14, 24, 0.52)' : 'rgba(15, 20, 30, 0.22)';
       for (const wheelOff of [-36, 36]) {
         ctx.beginPath();
-        ctx.moveTo(cx + wheelOff - 5, cy + 36);
-        ctx.lineTo(cx + wheelOff + 5, cy + 36);
-        ctx.lineTo(cx + wheelOff + 8 - dir * 18, CANVAS_HEIGHT);
-        ctx.lineTo(cx + wheelOff - 8 - dir * 18, CANVAS_HEIGHT);
+        ctx.moveTo(cx + wheelOff - 6, cy + 34);
+        ctx.lineTo(cx + wheelOff + 6, cy + 34);
+        ctx.lineTo(cx + wheelOff + 10 - sweep, CANVAS_HEIGHT + 2);
+        ctx.lineTo(cx + wheelOff - 10 - sweep, CANVAS_HEIGHT + 2);
         ctx.closePath();
         ctx.fill();
+      }
+      // Glowing tier-colored drift trails along the inner edge of the skid marks!
+      if (p.drifting && p.driftTier >= 1) {
+        ctx.fillStyle = p.driftTier === 3 ? 'rgba(232, 121, 249, 0.55)' : p.driftTier === 2 ? 'rgba(250, 204, 21, 0.52)' : 'rgba(56, 189, 248, 0.45)';
+        for (const wheelOff of [-36, 36]) {
+          ctx.beginPath();
+          ctx.moveTo(cx + wheelOff - 2, cy + 35);
+          ctx.lineTo(cx + wheelOff + 2, cy + 35);
+          ctx.lineTo(cx + wheelOff + 4 - sweep, CANVAS_HEIGHT + 2);
+          ctx.lineTo(cx + wheelOff - 4 - sweep, CANVAS_HEIGHT + 2);
+          ctx.closePath();
+          ctx.fill();
+        }
       }
     }
 
@@ -1493,12 +1508,13 @@ export class GameRenderer {
 
     ctx.save();
     ctx.translate(cx + impShiftX, cy + shiftJoltY + curbRumbleY + launchRevVib);
-    const tiltAngle = roll * 0.045 + (p.driftAngle || 0) * 0.055 + impTilt;
+    const tiltAngle = roll * 0.065 + (p.driftAngle || 0) * 0.145 + impTilt;
     if (Math.abs(tiltAngle) > 0.004) {
       ctx.rotate(tiltAngle);
     }
+    const driftStretchX = p.drifting ? 1 + Math.abs(p.driftAngle || 0) * 0.045 : 1;
     const squatScaleY = 1 - pitch * 0.025 + (p.shiftCutTimer > 0 ? 0.018 : 0) - impSquash;
-    const squatScaleX = 1 + pitch * 0.018 + impSquash * 1.15;
+    const squatScaleX = (1 + pitch * 0.018 + impSquash * 1.15) * driftStretchX;
     ctx.scale(squatScaleX, squatScaleY);
     ctx.drawImage(sprite, -w / 2, -h / 2, w, h);
 

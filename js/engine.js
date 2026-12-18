@@ -1316,50 +1316,61 @@ export class RaceEngine {
         this.audio.playRefuelTick(0.35 + nextTier * 0.25);
       }
 
-      // Smooth, organic slip angle & corner carving (responsive counter-steer keeps car glued to your chosen line!)
-      const targetAngle = p.driftDir * (intoCorner ? 0.70 : counterSteer ? 0.18 : 0.45);
-      p.driftAngle += (targetAngle - p.driftAngle) * Math.min(1, dt * 7.2);
+      // Expressive, high-angle drift carving: car turns sharper & swings tail visibly while staying super controllable!
+      const targetAngle = p.driftDir * (intoCorner ? 0.98 : counterSteer ? 0.28 : 0.68);
+      p.driftAngle += (targetAngle - p.driftAngle) * Math.min(1, dt * 9.0);
 
       const driftTurn = intoCorner
-        ? p.driftDir * 0.90
+        ? p.driftDir * 1.18
         : counterSteer
-        ? p.driftDir * 0.04
-        : p.driftDir * 0.48;
+        ? p.driftDir * 0.06
+        : p.driftDir * 0.64;
       const targetLatVel = driftTurn * steerFactor;
-      p.latVel += (targetLatVel - p.latVel) * Math.min(1, dt * 9.5);
+      p.latVel += (targetLatVel - p.latVel) * Math.min(1, dt * 11.5);
       p.x += p.latVel * dt;
       p.steer = clamp(p.driftAngle, -1, 1);
 
       // Progressive speed scrub during drift (lighter when counter-steering cleanly, stronger when deep into apex)
-      const driftScrub = intoCorner ? 0.075 : counterSteer ? 0.035 : 0.055;
+      const driftScrub = intoCorner ? 0.072 : counterSteer ? 0.032 : 0.052;
       p.speed = Math.max(2200, p.speed - phys.accel * driftScrub * dt);
 
-      // Emit layered tire smoke + tier-colored sparks
-      if (Math.random() < 0.85) {
-        // White/gray tire smoke puff
-        this.particles.push({
-          x: 320 + (Math.random() - 0.5) * 62,
-          y: 339,
-          vx: -p.driftDir * (35 + Math.random() * 65),
-          vy: -(18 + Math.random() * 32),
-          life: 0.32 + Math.random() * 0.18,
-          maxLife: 0.50,
-          size: 5 + Math.random() * 4,
-          color: 'rgba(226, 232, 240, 0.75)',
-        });
-      }
-      if (p.driftTier >= 1 && Math.random() < 0.85) {
-        const sparkColor = p.driftTier === 3 ? '#e879f9' : p.driftTier === 2 ? '#facc15' : '#38bdf8';
-        this.particles.push({
-          x: 320 + (Math.random() - 0.5) * 58,
-          y: 336,
-          vx: -p.driftDir * (70 + Math.random() * 110),
-          vy: -(35 + Math.random() * 75),
-          life: 0.24 + Math.random() * 0.14,
-          maxLife: 0.38,
-          size: 2.5 + p.driftTier * 0.9,
-          color: sparkColor,
-        });
+      // Emit rich twin-wheel tire smoke plumes + streaking tier-colored drift sparks!
+      const tailCx = 320 + Math.round((p.turnRoll || 0) * 9 + (p.driftAngle || 0) * 14);
+      if (this.particles.length < 110) {
+        const smokeCol = p.driftTier === 3
+          ? 'rgba(240, 171, 252, 0.72)'
+          : p.driftTier === 2
+            ? 'rgba(254, 240, 138, 0.72)'
+            : 'rgba(226, 232, 240, 0.80)';
+        for (const wheelOff of [-36, 36]) {
+          if (Math.random() < 0.78) {
+            this.particles.push({
+              x: tailCx + wheelOff + (Math.random() - 0.5) * 10,
+              y: 338 + (Math.random() - 0.5) * 4,
+              vx: -p.driftDir * (55 + Math.random() * 85),
+              vy: -(22 + Math.random() * 38),
+              life: 0.36 + Math.random() * 0.22,
+              maxLife: 0.58,
+              size: 6 + Math.random() * 5,
+              color: smokeCol,
+            });
+          }
+        }
+        if (Math.random() < (p.driftTier >= 1 ? 0.95 : 0.55)) {
+          const sparkColor = p.driftTier === 3 ? '#e879f9' : p.driftTier === 2 ? '#facc15' : p.driftTier === 1 ? '#38bdf8' : '#fb923c';
+          const wheelX = tailCx + (Math.random() < 0.5 ? -36 : 36);
+          this.particles.push({
+            kind: 'spark',
+            x: wheelX + (Math.random() - 0.5) * 8,
+            y: 337,
+            vx: -p.driftDir * (110 + Math.random() * 140),
+            vy: -(45 + Math.random() * 90),
+            life: 0.24 + Math.random() * 0.16,
+            maxLife: 0.40,
+            size: 2.5 + p.driftTier * 0.85,
+            color: sparkColor,
+          });
+        }
       }
     } else {
       if (this.raceType === 'drift' && p.driftComboTimer > 0) {
