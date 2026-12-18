@@ -3335,14 +3335,21 @@ class TurboApexApp {
       this.lanUrl = info.url;
       this.updateLanHomeBadge(true, info.rooms?.length || 0);
     }
-    // Support direct room invite URLs (?sala=ABCD)
+    // Support direct room invite URLs (?sala=ABCD) — auto-opens LAN & joins the friend's room automatically!
     try {
       const params = new URLSearchParams(location.search);
       const inviteCode = (params.get('sala') || '').trim().toUpperCase().slice(0, 4);
       if (inviteCode.length === 4) {
         const codeInput = document.getElementById('lan-code-input');
         if (codeInput) codeInput.value = inviteCode;
-        setTimeout(() => this.openLanLobby(), 350);
+        setTimeout(async () => {
+          await this.openLanLobby();
+          this.showLanStatus(`🔗 Entrando automaticamente na sala ${inviteCode}...`);
+          const ok = await this.lan.connect();
+          if (ok) {
+            this.lan.joinRoom(inviteCode, this.getLanProfile());
+          }
+        }, 400);
       }
     } catch { /* ignore */ }
 
@@ -3450,19 +3457,85 @@ class TurboApexApp {
       });
     });
 
-    document.getElementById('btn-lan-join')?.addEventListener('click', async () => {
+    const joinByCode = async () => {
       const code = (document.getElementById('lan-code-input')?.value || '').trim().toUpperCase();
       if (code.length < 4) {
         this.showLanStatus('Digite o código de 4 letras da sala!');
         return;
       }
-      this.showLanStatus('');
+      this.showLanStatus(`🔗 Entrando na sala ${code}...`);
       const ok = await this.lan.connect();
       if (!ok) {
-        this.showLanStatus('Não foi possível conectar ao servidor LAN.');
+        this.showLanStatus('Não foi possível conectar ao servidor Multiplayer.');
         return;
       }
       this.lan.joinRoom(code, this.getLanProfile());
+    };
+    document.getElementById('btn-lan-join')?.addEventListener('click', joinByCode);
+
+    // Auto-join as soon as the 4th character of the room code is typed (or Enter pressed)!
+    const codeInputEl = document.getElementById('lan-code-input');
+    codeInputEl?.addEventListener('input', () => {
+      codeInputEl.value = codeInputEl.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
+      if (codeInputEl.value.length === 4 && !this.lan.room) {
+        joinByCode();
+      }
+    });
+    codeInputEl?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') joinByCode();
+    });
+
+    // Save player LAN nickname automatically so they never have to retype it
+    const nameInputEl = document.getElementById('lan-player-name');
+    if (nameInputEl) {
+      try {
+        const savedName = localStorage.getItem('turboApex16_lanName');
+        if (savedName) nameInputEl.value = savedName;
+      } catch { /* ignore */ }
+      nameInputEl.addEventListener('change', () => {
+        try { localStorage.setItem('turboApex16_lanName', nameInputEl.value.trim().slice(0, 14).toUpperCase() || 'PILOTO'); } catch { /* ignore */ }
+      });
+    }
+
+    // 1-Click Share / Invite Friend button (Native Share on mobile WhatsApp, instant copy on PC!)
+    document.getElementById('btn-lan-invite')?.addEventListener('click', async () => {
+      const code = this.lan.room?.code || '';
+      const baseUrl = this.lanUrl || `${location.origin}${location.pathname}`;
+      const inviteUrl = code ? `${baseUrl}?sala=${code}` : baseUrl;
+      const shareText = `🏎️ Bora correr comigo no TURBO APEX 16!\nSala: ${code}\nClique para entrar direto:`;
+      const btn = document.getElementById('btn-lan-invite');
+      if (navigator.share) {
+        try {
+          await navigator.share({ title: 'TURBO APEX 16 — Corrida Multiplayer', text: shareText, url: inviteUrl });
+          return;
+        } catch { /* fallback to clipboard */ }
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(inviteUrl).catch(() => {});
+      }
+      if (btn) {
+        const prev = btn.textContent;
+        btn.textContent = `✅ LINK DA SALA ${code} COPIADO! MANDE PRO AMIGO`;
+        setTimeout(() => { btn.textContent = prev; }, 2200);
+      }
+    });
+
+    // Click room code badge to copy 4-letter code instantly
+    document.getElementById('lan-room-code')?.addEventListener('click', () => {
+      const code = this.lan.room?.code;
+      if (!code) return;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(code).catch(() => {});
+      }
+      this.showLanStatus(`✅ Código ${code} copiado! Passe para seus amigos.`);
+      setTimeout(() => this.showLanStatus(''), 2000);
+    });
+
+    // Quick switch to Local 2P Split-Screen right from the LAN lobby
+    document.getElementById('btn-lan-goto-split')?.addEventListener('click', () => {
+      if (this.lan.room) this.lan.leaveRoom();
+      this.mode = 'split';
+      this.openPreRaceScreen();
     });
 
     document.getElementById('btn-lan-start')?.addEventListener('click', () => {

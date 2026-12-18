@@ -1,6 +1,6 @@
-// TURBO APEX 16 — PWA Service Worker v39 (Higher Garage Tuning & Customization Prices)
+// TURBO APEX 16 — PWA Service Worker v40 (1-Click Invite, Auto-Join Link & Instant 4-Letter Code Entry)
 
-const CACHE_NAME = 'turbo-apex-16-pwa-v39';
+const CACHE_NAME = 'turbo-apex-16-pwa-v40';
 const CORE_ASSETS = [
   './',
   './index.html',

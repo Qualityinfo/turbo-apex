@@ -515,7 +515,8 @@
             <div id="lan-open-rooms" class="lan-rooms-list">
               <div class="lan-empty">Nenhuma sala aberta ainda. Crie uma ou atualize!</div>
             </div>
-            <div class="lan-hint">Outros PCs ou celulares na mesma rede Wi-Fi só precisam abrir o endereço azul no topo!</div>
+            <div class="lan-hint">💡 Dica: Crie uma sala e clique em <b>📤 CONVIDAR AMIGO</b> — seu amigo abre o link e entra direto na sala!</div>
+            <button id="btn-lan-goto-split" class="diff-btn pcr-sm" style="width:100%;margin-top:4px;border-color:#38bdf8;color:#38bdf8;">👥 OU JOGAR 2P NESTE MESMO PC (TELA DIVIDIDA)</button>
           </div>
         </div>
 
@@ -523,9 +524,10 @@
         <div id="lan-room-view" class="lan-panel-grid hidden">
           <div class="lan-box">
             <div class="lan-box-head">
-              <h3>SALA <span id="lan-room-code" class="lan-code-badge">----</span></h3>
+              <h3>SALA <span id="lan-room-code" class="lan-code-badge" style="cursor:pointer;" title="Clique para copiar o código">----</span></h3>
               <span id="lan-player-count" class="car-speed-badge">1/4 JOGADORES</span>
             </div>
+            <button id="btn-lan-invite" class="retro-btn secondary" style="width:100%;padding:7px 10px;font-size:11px;border-color:#4ade80;color:#4ade80;">📤 CONVIDAR AMIGO (WHATSAPP / LINK)</button>
             <div id="lan-players-list" class="lan-players-list"></div>
             <div class="lan-room-car-picker">
               <span>SEU CARRO:</span>
