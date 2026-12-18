@@ -1,6 +1,6 @@
-// TURBO APEX 16 — PWA Service Worker v37 (Full Bug-Fix Sweep: Suspension NaN, FinishTime, World League Bar)
+// TURBO APEX 16 — PWA Service Worker v38 (Realistic Atmospheric Haze, 3D Curb Shadows & Thermal/Nitro Road Glow)
 
-const CACHE_NAME = 'turbo-apex-16-pwa-v37';
+const CACHE_NAME = 'turbo-apex-16-pwa-v38';
 const CORE_ASSETS = [
   './',
   './index.html',

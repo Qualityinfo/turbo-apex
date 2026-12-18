@@ -270,9 +270,9 @@ export class GameRenderer {
     fogRain.addColorStop(0.5, 'rgba(148, 175, 210, 0.18)');
     fogRain.addColorStop(1, 'rgba(148, 175, 210, 0)');
 
-    const horizonGlow = ctx.createLinearGradient(0, horizon - 18, 0, horizon + 12);
+    const horizonGlow = ctx.createLinearGradient(0, horizon - 26, 0, horizon + 18);
     horizonGlow.addColorStop(0, 'rgba(255, 255, 255, 0)');
-    horizonGlow.addColorStop(0.55, cfg.isNight ? 'rgba(56, 189, 248, 0.16)' : 'rgba(255, 224, 160, 0.22)');
+    horizonGlow.addColorStop(0.52, cfg.isNight ? 'rgba(56, 189, 248, 0.22)' : 'rgba(255, 224, 160, 0.28)');
     horizonGlow.addColorStop(1, 'rgba(255, 255, 255, 0)');
 
     const cached = { sky, mirrorSky, fogAlpine, fogRain, horizonGlow };
@@ -1125,9 +1125,9 @@ export class GameRenderer {
     ctx.fillStyle = cfg.groundDark;
     ctx.fillRect(-32, horizon, CANVAS_WIDTH + 64, CANVAS_HEIGHT - horizon + 36);
 
-    // Soft atmospheric horizon glow behind the road (never overlaps uphill road segments!)
+    // Soft atmospheric horizon depth haze blending sky, mountains & distant road seamlessly!
     ctx.fillStyle = grads.horizonGlow;
-    ctx.fillRect(-32, horizon - 18, CANVAS_WIDTH + 64, 30);
+    ctx.fillRect(-32, horizon - 26, CANVAS_WIDTH + 64, 44);
   }
 
   renderSegment(ctx, seg, distIdx = 99, wetness = 0) {
@@ -1146,9 +1146,15 @@ export class GameRenderer {
     ctx.fillStyle = seg.color.grass;
     ctx.fillRect(-32, y2, CANVAS_WIDTH + 64, y1 - y2);
 
-    // Rumble strips (left & right)
+    // Rumble strips (left & right) + subtle 3D curb contact shadow on near segments for real depth!
     drawPolygon(ctx, p1.x - p1.w - r1, y1, p1.x - p1.w, y1, p2.x - p2.w, y2, p2.x - p2.w - r2, y2, seg.color.rumble);
     drawPolygon(ctx, p1.x + p1.w + r1, y1, p1.x + p1.w, y1, p2.x + p2.w, y2, p2.x + p2.w + r2, y2, seg.color.rumble);
+    if (!this.isMobile && distIdx < 36 && y1 - y2 >= 1.1) {
+      const sh1 = Math.max(1.5, r1 * 0.22);
+      const sh2 = Math.max(1, r2 * 0.22);
+      drawPolygon(ctx, p1.x - p1.w - r1 - sh1, y1, p1.x - p1.w - r1, y1, p2.x - p2.w - r2, y2, p2.x - p2.w - r2 - sh2, y2, 'rgba(0, 0, 0, 0.22)');
+      drawPolygon(ctx, p1.x + p1.w + r1, y1, p1.x + p1.w + r1 + sh1, y1, p2.x + p2.w + r2 + sh2, y2, p2.x + p2.w + r2, y2, 'rgba(0, 0, 0, 0.22)');
+    }
 
     // Road surface
     drawPolygon(ctx, p1.x - p1.w, y1, p1.x + p1.w, y1, p2.x + p2.w, y2, p2.x - p2.w, y2, seg.color.road);
@@ -1483,20 +1489,22 @@ export class GameRenderer {
       ctx.restore();
     }
     if (p.nitroTimer > 0) {
-      ctx.fillStyle = isWet ? 'rgba(0, 229, 255, 0.34)' : 'rgba(0, 229, 255, 0.24)';
+      const flameObj = engine.carDef && engine.carDef.visuals && engine.carDef.visuals.nitroFlame;
+      ctx.fillStyle = (flameObj && flameObj.outer) || (isWet ? 'rgba(0, 229, 255, 0.36)' : 'rgba(0, 229, 255, 0.26)');
       ctx.beginPath();
-      ctx.ellipse(cx, CANVAS_HEIGHT - 8, 48, reflRy, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx, CANVAS_HEIGHT - 8, 52, reflRy + 1, 0, 0, Math.PI * 2);
       ctx.fill();
     } else if (p.drifting && p.driftTier >= 1) {
-      const tierGlow = p.driftTier === 3 ? 'rgba(232, 121, 249, 0.30)' : p.driftTier === 2 ? 'rgba(250, 204, 21, 0.26)' : 'rgba(56, 189, 248, 0.24)';
+      const tierGlow = p.driftTier === 3 ? 'rgba(232, 121, 249, 0.32)' : p.driftTier === 2 ? 'rgba(250, 204, 21, 0.28)' : 'rgba(56, 189, 248, 0.26)';
       ctx.fillStyle = tierGlow;
       ctx.beginPath();
-      ctx.ellipse(cx, CANVAS_HEIGHT - 8, 50, reflRy, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx, CANVAS_HEIGHT - 8, 52, reflRy, 0, 0, Math.PI * 2);
       ctx.fill();
     } else if (p.braking) {
-      ctx.fillStyle = isWet ? 'rgba(255, 40, 70, 0.36)' : 'rgba(255, 40, 70, 0.24)';
+      const brakeGlowAlpha = Math.min(0.46, (isWet ? 0.36 : 0.24) + (p.brakeTemp || 0) * 0.16);
+      ctx.fillStyle = `rgba(255, 48, 58, ${brakeGlowAlpha.toFixed(2)})`;
       ctx.beginPath();
-      ctx.ellipse(cx, CANVAS_HEIGHT - 8, 48, reflRy, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx, CANVAS_HEIGHT - 8, 50, reflRy, 0, 0, Math.PI * 2);
       ctx.fill();
     } else if (isWet) {
       ctx.fillStyle = 'rgba(255, 50, 75, 0.14)';
