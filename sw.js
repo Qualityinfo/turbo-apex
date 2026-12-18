@@ -1,6 +1,6 @@
-// TURBO APEX 16 — PWA Service Worker v38 (Realistic Atmospheric Haze, 3D Curb Shadows & Thermal/Nitro Road Glow)
+// TURBO APEX 16 — PWA Service Worker v39 (Higher Garage Tuning & Customization Prices)
 
-const CACHE_NAME = 'turbo-apex-16-pwa-v38';
+const CACHE_NAME = 'turbo-apex-16-pwa-v39';
 const CORE_ASSETS = [
   './',
   './index.html',
