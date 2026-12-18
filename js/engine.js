@@ -1185,25 +1185,41 @@ export class RaceEngine {
       ? phys.accel * 0.095 * speedFrac * Math.abs(p.steer)
       : 0;
 
-    // --- LONGITUDINAL PHYSICS (Weight Transfer, Progressive Braking, Rolling & Aero Drag) ---
+    // --- LONGITUDINAL PHYSICS (Weight Transfer, Thermal Progressive Braking, Rolling & Aero Drag) ---
     p.braking = p1Active && ((input.down && p.speed > 500) || p.pitting);
-    const targetFrontLoad = p.braking ? 0.38 : !input.up && speedRatio > 0.35 ? 0.16 : input.up && isRacing ? -0.18 : 0;
-    p.frontLoad += (targetFrontLoad - p.frontLoad) * Math.min(1, dt * 8.5);
+    // Thermal brake heat model: heavy high-speed braking heats discs; airflow cools them quickly!
+    p.brakeTemp = Number.isFinite(p.brakeTemp) ? p.brakeTemp : 0;
+    if (p.braking && !p.pitting) {
+      const heatRate = (0.28 + speedFrac * 0.42) * (phys.brakeHeatMult || 1.0);
+      p.brakeTemp = clamp(p.brakeTemp + heatRate * dt, 0, 1);
+    } else {
+      const coolRate = (0.22 + speedFrac * 0.45) * (isWetSurface ? 1.35 : 1.0);
+      p.brakeTemp = clamp(p.brakeTemp - coolRate * dt, 0, 1);
+    }
+    const brakeFadeMult = p.brakeTemp > 0.82 ? 1 - (p.brakeTemp - 0.82) * 0.65 : 1.0;
+
+    const targetFrontLoad = p.braking ? 0.42 : !input.up && speedRatio > 0.35 ? 0.18 : input.up && isRacing ? -0.18 : 0;
+    p.frontLoad += (targetFrontLoad - p.frontLoad) * Math.min(1, dt * 8.8);
 
     if (p1Active && !p.pitting) {
       if (input.up) {
-        const effectiveDrive = currentAccel * tractionMult;
+        // Traction circle: full throttle on cold/wet/worn tires in sharp corners induces realistic brief wheelspin!
+        const cornerWheelspin =
+          !p.drifting && Math.abs(playerSeg.curve) > 2.4 && speedFrac > 0.45 && (isWetSurface || p.tires < 35 || p.tireTemp < 65)
+            ? 0.90
+            : 1.0;
+        const effectiveDrive = currentAccel * tractionMult * cornerWheelspin;
         const netAccel = Math.max(phys.accel * 0.14, effectiveDrive - aeroDrag - rollingDrag - cornerScrub) + slopeAccel;
         p.speed += netAccel * dt;
       } else if (input.down) {
         const brakeWear = p.tireBlown ? 0.58 : p.tires < 30 ? 0.78 : 1.0;
         const wetBrake = !isWetSurface ? 1.0 : 1 - this.weatherIntensity * 0.18 * (compound.wetPenalty ?? 1.0);
-        // Progressive braking: strong initial aerodynamic + mechanical bite at high speed, smooth modulation at low speed
-        const progressiveBrake = 0.76 + speedFrac * 0.36;
+        // Progressive braking: strong initial aerodynamic + mechanical bite at high speed, thermal fade if overcooked
+        const progressiveBrake = (0.78 + speedFrac * 0.36) * brakeFadeMult;
         p.speed -= (phys.braking * progressiveBrake * brakeWear * wetBrake * fuelMassMult + aeroDrag * 0.88 + rollingDrag) * dt;
       } else {
         // Natural engine braking (stronger in lower gears) + aerodynamic & rolling coasting
-        const engBrake = phys.accel * (0.12 + (MAX_GEARS - p.gear) * 0.015);
+        const engBrake = phys.accel * (0.13 + (MAX_GEARS - p.gear) * 0.018);
         p.speed -= (engBrake + aeroDrag * 1.12 + rollingDrag + cornerScrub - slopeAccel) * dt;
       }
     } else if (!isRacing) {
@@ -1386,12 +1402,13 @@ export class RaceEngine {
         this.triggerBanner('FORA DA PISTA! COMBO ZERADO', '#ff3b6b', 0.9);
       }
       p.driftAngle += (0 - p.driftAngle) * Math.min(1, dt * 12);
-      // True lateral tire inertia: dry asphalt snaps crisply; counter-steering gets +35% front bite to catch slides!
+      // True lateral tire inertia + Trail-Braking front-end bite into corner entry!
       const isSlippery = !p.inTunnel && (this.weatherType === 'rain' || this.weatherType === 'snow');
       const baseLatGrip = p.oilSlipTimer > 0 ? 3.9 : p.offRoad ? 6.5 : p.tireBlown ? 5.5 : isSlippery ? 8.8 : 12.2;
+      const trailBrakeBite = p.braking && Math.abs(curvedSteer) > 0.15 && !p.offRoad ? 1.16 : 1.0;
       const isCounterSteering = curvedSteer !== 0 && Math.sign(curvedSteer) !== Math.sign(p.latVel) && Math.abs(p.latVel) > 0.25;
-      const latGrip = isCounterSteering ? baseLatGrip * 1.35 : baseLatGrip;
-      const targetLatVel = curvedSteer * steerFactor;
+      const latGrip = (isCounterSteering ? baseLatGrip * 1.35 : baseLatGrip) * trailBrakeBite;
+      const targetLatVel = curvedSteer * steerFactor * (trailBrakeBite > 1 ? 1.08 : 1.0);
       p.latVel += (targetLatVel - p.latVel) * Math.min(1, dt * latGrip);
       p.x += p.latVel * dt;
       p.steer += (curvedSteer - p.steer) * Math.min(1, dt * 14);
@@ -1441,8 +1458,10 @@ export class RaceEngine {
       this.shakeIntensity = 0.9;
     }
     const oilCentrifugal = p.oilSlipTimer > 0 ? 1.26 : 1.0;
-    // Aerodynamic downforce + hill crest/valley vertical suspension load!
-    const aeroDownforce = 1 - clamp((speedRatio - 0.60) * 0.16, 0, 0.095);
+    // Realistic v^2 Aerodynamic Downforce (more stability at >220 km/h) + mild Dirty Air when tailing closely in fast corners!
+    const aeroV2 = speedRatio * speedRatio;
+    const dirtyAirMult = p.slipstream > 0.35 && Math.abs(playerSeg.curve) > 1.8 ? 1.06 : 1.0;
+    const aeroDownforce = (1 - clamp((aeroV2 - 0.32) * 0.17, 0, 0.13)) * dirtyAirMult;
     const centrifugal =
       (p.drifting ? 0.20 : 0.35) * gripMult * tireTempGrip * weightCentrifugal * crestLoad * aeroDownforce * tireSlipMult * weatherSlipMult * oilCentrifugal * curbMult * this.difficulty.centrifugalMult * speedRatio * speedRatio * playerSeg.curve;
     p.x -= centrifugal * dt;

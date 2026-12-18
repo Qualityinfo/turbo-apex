@@ -1,6 +1,6 @@
-// TURBO APEX 16 — PWA Service Worker v35 (Fluid Spring-Damper Suspension, AI Chassis Roll & Smooth Animations)
+// TURBO APEX 16 — PWA Service Worker v36 (Realistic Physics: Trail-Braking, Thermal Brakes, v^2 Downforce & Dirty Air)
 
-const CACHE_NAME = 'turbo-apex-16-pwa-v35';
+const CACHE_NAME = 'turbo-apex-16-pwa-v36';
 const CORE_ASSETS = [
   './',
   './index.html',
